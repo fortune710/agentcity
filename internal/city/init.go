@@ -1,7 +1,7 @@
 package city
 
 import (
-	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -33,7 +33,7 @@ func Init(root string, opts Options) (*City, error) {
 	if _, err := os.Stat(cityPath); err == nil && !opts.Force {
 		return nil, fmt.Errorf("city already exists at %s (use --force to overwrite)", cityPath)
 	}
-	if err := os.MkdirAll(agentDir, 0o755); err != nil {
+	if err := os.MkdirAll(agentDir, 0o750); err != nil {
 		return nil, fmt.Errorf("create .agentcity: %w", err)
 	}
 
@@ -68,12 +68,16 @@ func Init(root string, opts Options) (*City, error) {
 
 // NewBuildingID returns a stable-looking b_<short-hash> id.
 func NewBuildingID(seed string) string {
-	h := sha1.Sum([]byte(seed + "|" + time.Now().UTC().Format(time.RFC3339Nano)))
-	return "b_" + hex.EncodeToString(h[:])[:6]
+	sum := sha256.Sum256([]byte(seed + "|" + time.Now().UTC().Format(time.RFC3339Nano)))
+	return "b_" + hex.EncodeToString(sum[:])[:6]
 }
 
 // NewDistrictID returns dst_<slug> for a relative folder path.
 func NewDistrictID(relPath string) string {
+	relPath = strings.TrimSpace(relPath)
+	if relPath == "" || relPath == "." {
+		return "dst_root"
+	}
 	slug := strings.ToLower(relPath)
 	slug = strings.ReplaceAll(slug, "\\", "_")
 	slug = strings.ReplaceAll(slug, "/", "_")
@@ -83,35 +87,20 @@ func NewDistrictID(relPath string) string {
 		}
 		return '_'
 	}, slug)
-	if slug == "" || slug == "." {
+	slug = strings.Trim(slug, "_")
+	if slug == "" {
 		slug = "root"
 	}
 	return "dst_" + slug
 }
 
 func atomicWrite(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return fmt.Errorf("create temp: %w", err)
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, mode); err != nil {
 		return fmt.Errorf("write temp: %w", err)
 	}
-	if err := tmp.Chmod(mode); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return fmt.Errorf("chmod temp: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return fmt.Errorf("close temp: %w", err)
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
 		return fmt.Errorf("rename temp: %w", err)
 	}
 	return nil
