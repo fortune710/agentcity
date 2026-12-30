@@ -182,17 +182,21 @@ func (w *Watcher) handle(ev fsnotify.Event) {
 	case ev.Has(fsnotify.Rename):
 		meta := w.lookup(rel)
 		w.forget(rel)
-		w.debounce.Push(Event{Op: Renamed, Path: rel, Hash: meta.hash, Inode: meta.inode})
+		// Bypass debounce so Rename/Create reach MoveBuffer in the same
+		// fsnotify burst (debounce delay was dropping pairs under -race CI).
+		w.moves.Push(Event{Op: Renamed, Path: rel, Hash: meta.hash, Inode: meta.inode})
 	case ev.Has(fsnotify.Remove):
 		meta := w.lookup(rel)
 		w.forget(rel)
-		w.debounce.Push(Event{Op: Renamed, Path: rel, Hash: meta.hash, Inode: meta.inode})
+		w.moves.Push(Event{Op: Renamed, Path: rel, Hash: meta.hash, Inode: meta.inode})
 	case ev.Has(fsnotify.Create):
 		if statErr != nil || info.IsDir() || scanner.IsBinaryFile(ev.Name) {
 			return
 		}
-		meta := w.remember(rel, ev.Name)
-		w.debounce.Push(Event{Op: Created, Path: rel, Hash: meta.hash, Inode: meta.inode})
+		// Inode first (HashFile is slow under -race); pair moves on inode.
+		meta := w.rememberInode(rel, ev.Name)
+		w.moves.Push(Event{Op: Created, Path: rel, Inode: meta.inode})
+		go w.fillHash(rel, ev.Name)
 	case ev.Has(fsnotify.Write):
 		if statErr != nil || info.IsDir() || scanner.IsBinaryFile(ev.Name) {
 			return
@@ -251,10 +255,35 @@ func (w *Watcher) scanNewDir(dir string) {
 		if w.skipFile(rel) || scanner.IsBinaryFile(path) {
 			return nil
 		}
-		meta := w.remember(rel, path)
-		w.debounce.Push(Event{Op: Created, Path: rel, Hash: meta.hash, Inode: meta.inode})
+		meta := w.rememberInode(rel, path)
+		w.moves.Push(Event{Op: Created, Path: rel, Inode: meta.inode})
+		go w.fillHash(rel, path)
 		return nil
 	})
+}
+
+func (w *Watcher) rememberInode(rel, abs string) fileMeta {
+	meta := fileMeta{inode: fileInode(abs)}
+	w.mu.Lock()
+	w.meta[rel] = meta
+	w.mu.Unlock()
+	return meta
+}
+
+func (w *Watcher) fillHash(rel, abs string) {
+	if scanner.IsBinaryFile(abs) {
+		return
+	}
+	hash, err := scanner.HashFile(abs)
+	if err != nil || hash == "" {
+		return
+	}
+	w.mu.Lock()
+	if m, ok := w.meta[rel]; ok {
+		m.hash = hash
+		w.meta[rel] = m
+	}
+	w.mu.Unlock()
 }
 
 func (w *Watcher) remember(rel, abs string) fileMeta {

@@ -186,3 +186,21 @@ func TestRenameCreateDoNotPairAmbiguousWithoutMeta(t *testing.T) {
 	clock.Advance(DefaultMoveWindow)
 	require.Len(t, got, 3) // two deletes + one create
 }
+
+func TestRenameCreatePairByInodeWhenCreateHashDeferred(t *testing.T) {
+	clock := NewFakeClock(time.Unix(0, 0))
+	var got []Event
+	m := NewMoveBuffer(DefaultMoveWindow, clock, func(ev Event) {
+		got = append(got, ev)
+	})
+
+	m.Push(Event{Op: Renamed, Path: "old.go", Hash: "abc", Inode: 42})
+	clock.Advance(50 * time.Millisecond)
+	// Create arrives with inode only (hash still computing).
+	m.Push(Event{Op: Created, Path: "new.go", Inode: 42})
+	require.Len(t, got, 1)
+	assert.Equal(t, Moved, got[0].Op)
+	assert.Equal(t, "old.go", got[0].OldPath)
+	assert.Equal(t, "new.go", got[0].Path)
+	assert.Equal(t, uint64(42), got[0].Inode)
+}
