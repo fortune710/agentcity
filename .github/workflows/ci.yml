@@ -20,11 +20,10 @@ jobs:
           cache: true
       - name: go vet
         run: go vet $(go list ./... | grep -v /node_modules/)
+      - name: Install golangci-lint
+        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v1.64.8
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v6
-        with:
-          version: v1.64.8
-          args: $(go list ./... | grep -v /node_modules/)
+        run: "$(go env GOPATH)/bin/golangci-lint" run $(go list ./... | grep -v /node_modules/)
 
   go-test:
     name: go-test

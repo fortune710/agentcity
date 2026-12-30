@@ -1,7 +1,9 @@
 run:
   timeout: 5m
   tests: true
-  skip-dirs:
+
+issues:
+  exclude-dirs:
     - node_modules
     - web/dist
     - dist
@@ -31,7 +33,6 @@ linters-settings:
     excludes:
       - G104
 
-issues:
   exclude-use-default: false
   max-issues-per-linter: 0
   max-same-issues: 0
