@@ -323,7 +323,6 @@ func matchSegments(pattern, name string) bool {
 				if ni < len(name) && name[ni] != '/' {
 					stack = append(stack, state{pi, ni + 1}) // extend star
 				}
-				pi++
 				goto next
 			case '?':
 				if ni >= len(name) || name[ni] == '/' {
