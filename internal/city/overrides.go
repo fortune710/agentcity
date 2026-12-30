@@ -19,8 +19,8 @@ func LoadAndMergeOverrides(cityRoot string, base Overrides) (Overrides, error) {
 	out := cloneOverrides(base)
 	agentDir := filepath.Join(cityRoot, ".agentcity")
 
-	yamlPath := filepath.Join(agentDir, "overrides.yaml")
-	if data, err := os.ReadFile(yamlPath); err == nil { // #nosec G304
+	yamlPath := filepath.Clean(filepath.Join(agentDir, "overrides.yaml"))
+	if data, err := os.ReadFile(yamlPath); err == nil { //nolint:gosec // explicit overrides path under city root
 		var o Overrides
 		if err := yaml.Unmarshal(data, &o); err != nil {
 			return Overrides{}, fmt.Errorf("parse overrides.yaml: %w", err)
@@ -30,8 +30,8 @@ func LoadAndMergeOverrides(cityRoot string, base Overrides) (Overrides, error) {
 		return Overrides{}, fmt.Errorf("read overrides.yaml: %w", err)
 	}
 
-	jsoncPath := filepath.Join(agentDir, "overrides.jsonc")
-	if data, err := os.ReadFile(jsoncPath); err == nil { // #nosec G304
+	jsoncPath := filepath.Clean(filepath.Join(agentDir, "overrides.jsonc"))
+	if data, err := os.ReadFile(jsoncPath); err == nil { //nolint:gosec // explicit overrides path under city root
 		cleaned := jsoncCommentRE.ReplaceAll(data, nil)
 		var o Overrides
 		dec := json.NewDecoder(bytes.NewReader(cleaned))
