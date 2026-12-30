@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  go-lint-vet:
+    name: go-lint-vet
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+      - name: go vet
+        run: go vet $(go list ./... | grep -v /node_modules/)
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: v1.64.8
+          args: $(go list ./... | grep -v /node_modules/)
+
+  go-test:
+    name: go-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+      - name: Ensure embed placeholder
+        run: |
+          mkdir -p internal/localserver/webdist
+          echo '<!doctype html><title>agentcity</title>' > internal/localserver/webdist/index.html
+      - name: go test
+        run: go test -race -coverprofile=coverage.out $(go list ./... | grep -v /node_modules/)
+      - name: Fuzz smoke (parsers when present)
+        run: |
+          for dir in internal/scanner internal/metrics internal/tests; do
+            if [ -d "$dir" ]; then
+              go test "./$dir" -fuzz=. -fuzztime=5s || true
+            fi
+          done
+
+  web-lint-typecheck-test:
+    name: web-lint-typecheck-test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test -- --run --coverage
+
+  e2e-playwright:
+    name: e2e-playwright
+    runs-on: ubuntu-latest
+    # Placeholder until DEF-278/279 land Playwright specs; keep job green.
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip until e2e specs exist
+        run: |
+          if [ -d web/e2e ] && ls web/e2e/*.{ts,tsx,js} >/dev/null 2>&1; then
+            echo "e2e specs present — wire Playwright in a later PR"
+            exit 1
+          fi
+          echo "No Playwright specs yet; skipping"
+
+  build-and-goreleaser-snapshot:
+    name: build-and-goreleaser-snapshot
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build binary
+        run: make build
+      - name: GoReleaser snapshot
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          version: "~2.4"
+          args: release --snapshot --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

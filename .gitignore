@@ -1,0 +1,41 @@
+# Binaries
+/agentcity
+/agentcity.exe
+/dist/
+/bin/
+
+# Go
+*.test
+*.out
+coverage.out
+coverage.html
+
+# Node / frontend
+web/node_modules/
+web/dist/
+web/coverage/
+web/playwright-report/
+web/test-results/
+web/blob-report/
+
+# IDE / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Local agentcity state (never commit)
+.agentcity/state.json
+.agentcity/cache.db
+.agentcity/reports/
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# GoReleaser
+dist/

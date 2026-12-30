@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentcity.dev/schemas/city.v1.schema.json",
+  "title": "AgentCity city.json",
+  "description": "Committed city layout. Height, test status, and weather are NEVER stored here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "name", "grid", "districts", "buildings"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "type": "integer", "const": 1 },
+    "cityId": { "type": "string", "pattern": "^cty_[a-z0-9]+$" },
+    "name": { "type": "string", "minLength": 1 },
+    "grid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unit", "roadWidth"],
+      "properties": {
+        "unit": { "type": "number", "minimum": 0.1 },
+        "roadWidth": { "type": "number", "minimum": 1 }
+      }
+    },
+    "districts": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/district" }
+    },
+    "buildings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/building" }
+    },
+    "overrides": { "$ref": "#/$defs/overrides" }
+  },
+  "$defs": {
+    "bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "z", "w", "d"],
+      "properties": {
+        "x": { "type": "number" },
+        "z": { "type": "number" },
+        "w": { "type": "number", "minimum": 1 },
+        "d": { "type": "number", "minimum": 1 }
+      }
+    },
+    "pos": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "z"],
+      "properties": {
+        "x": { "type": "number" },
+        "z": { "type": "number" }
+      }
+    },
+    "footprint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["w", "d"],
+      "properties": {
+        "w": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "d": { "type": "integer", "minimum": 1, "maximum": 6 }
+      }
+    },
+    "district": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "path", "bounds"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^dst_" },
+        "path": { "type": "string" },
+        "bounds": { "$ref": "#/$defs/bounds" },
+        "spareLots": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/bounds" }
+        }
+      }
+    },
+    "building": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "districtId", "pos", "footprint", "lotStatus"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^b_" },
+        "path": { "type": ["string", "null"] },
+        "previousPath": { "type": "string" },
+        "districtId": { "type": "string" },
+        "pos": { "$ref": "#/$defs/pos" },
+        "footprint": { "$ref": "#/$defs/footprint" },
+        "lotStatus": { "type": "string", "enum": ["occupied", "empty"] }
+      }
+    },
+    "overrides": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pinnedBuildings": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "landmarks": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "label": { "type": "string" },
+              "style": { "type": "string" }
+            }
+          }
+        },
+        "districts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "displayName": { "type": "string" },
+              "accentColor": { "type": "string" }
+            }
+          }
+        },
+        "hiddenFolders": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

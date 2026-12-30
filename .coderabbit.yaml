@@ -1,0 +1,32 @@
+language: en-US
+
+reviews:
+  profile: chill
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    base_branches:
+      - "^def-[0-9]+-.*$"  # extends default branch (main) so stacked PRs targeting stack branches are reviewed
+
+  path_instructions:
+    - path: "**/*.go"
+      instructions: |
+        Check Go idioms, error wrapping, context.Context propagation, and race safety (`go test -race`).
+        Enforce AgentCity invariants: git is never required, documents and binaries are skipped,
+        and `.agentcity/city.json` stores layout, stable IDs, optional `cityId`, and overrides only
+        (never height, test state, or weather).
+    - path: "web/src/**"
+      instructions: |
+        Verify strict TypeScript types and React 19 / React Three Fiber best practices.
+        Building updates must write directly to InstancedMesh GPU buffers rather than triggering
+        per-building React re-renders. Preserve Miniature Metropolis as the single look (no voxel theme)
+        and keep WebGPU and WebGL 2.0 paths in parity.
+    - path: "**/*_test.go"
+      instructions: |
+        Verify table-driven Go tests using `testing` and `testify` (`require`/`assert`), deterministic
+        fixtures (`t.TempDir()` / fake clocks), edge-case and error-path coverage, and fuzz targets for parsers.
+    - path: "web/**/*.{test,spec}.{ts,tsx}"
+      instructions: |
+        Verify Vitest unit tests and Playwright e2e specs assert observable behavior deterministically
+        with no flaky sleeps, and cover WebGL 2.0 fallback when WebGPU is disabled where applicable.
