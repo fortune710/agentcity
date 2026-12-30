@@ -26,7 +26,7 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newStubCmd("watch", "Headless live file watcher"))
 	root.AddCommand(newStubCmd("hook", "Forward agent hook payloads to the local server"))
 	root.AddCommand(newStubCmd("test", "Run tests and ingest reports into state.json"))
-	root.AddCommand(newStubCmd("replan", "Reclaim empty lots and repack districts"))
+	root.AddCommand(newReplanCmd(stdout))
 	root.AddCommand(newStubCmd("doctor", "Check environment health"))
 
 	return root
