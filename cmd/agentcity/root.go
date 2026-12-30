@@ -20,7 +20,7 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	root.SetErr(stderr)
 
 	root.AddCommand(newVersionCmd(stdout))
-	root.AddCommand(newStubCmd("init", "Initialize a city in a folder"))
+	root.AddCommand(newInitCmd(stdout))
 	root.AddCommand(newStubCmd("scan", "Discover cities under configured roots", "list"))
 	root.AddCommand(newStubCmd("up", "Start the local city server", "serve"))
 	root.AddCommand(newStubCmd("watch", "Headless live file watcher"))
