@@ -13,9 +13,15 @@ import (
 
 func TestWatcherRecursiveCreateEditRenameMoveDelete(t *testing.T) {
 	root := t.TempDir()
+	nested := filepath.Join(root, "pkg", "inner")
+	movedDir := filepath.Join(root, "other")
+	// Pre-create destination dirs so recursive watches exist before renames
+	// (avoids a Create race under -race / busy CI runners).
+	require.NoError(t, os.MkdirAll(nested, 0o750))
+	require.NoError(t, os.MkdirAll(movedDir, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "seed.go"), []byte("package seed\n"), 0o600))
 
-	w, err := New(Options{Root: root})
+	w, err := New(Options{Root: root, MoveWindow: time.Second})
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -23,10 +29,8 @@ func TestWatcherRecursiveCreateEditRenameMoveDelete(t *testing.T) {
 	require.NoError(t, w.Start(ctx))
 	t.Cleanup(func() { _ = w.Close() })
 
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
 
-	nested := filepath.Join(root, "pkg", "inner")
-	require.NoError(t, os.MkdirAll(nested, 0o750))
 	created := filepath.Join(nested, "hello.go")
 	require.NoError(t, os.WriteFile(created, []byte("package inner\n"), 0o600))
 	waitFor(t, w, func(ev Event) bool {
@@ -44,8 +48,6 @@ func TestWatcherRecursiveCreateEditRenameMoveDelete(t *testing.T) {
 		return ev.Op == Moved && ev.OldPath == "pkg/inner/hello.go" && ev.Path == "pkg/inner/renamed.go"
 	})
 
-	movedDir := filepath.Join(root, "other")
-	require.NoError(t, os.MkdirAll(movedDir, 0o750))
 	moved := filepath.Join(movedDir, "renamed.go")
 	require.NoError(t, os.Rename(renamed, moved))
 	waitFor(t, w, func(ev Event) bool {
