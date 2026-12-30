@@ -3,6 +3,7 @@ package scanner
 import (
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -50,6 +51,13 @@ func Scan(root string) ([]File, error) {
 			continue
 		}
 		absPath := filepath.Join(abs, filepath.FromSlash(rel))
+		info, err := os.Lstat(absPath)
+		if err != nil {
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
 		if IsBinaryFile(absPath) {
 			continue
 		}
@@ -75,7 +83,7 @@ func walkFS(root string, ignorer *IgnoreMatcher) ([]string, error) {
 			return nil
 		}
 		if d.IsDir() {
-			if ignorer.Match(rel+"/") || ignorer.Match(rel) {
+			if ignorer.MatchPath(rel, true) {
 				return filepath.SkipDir
 			}
 			// Avoid symlink loops
@@ -87,7 +95,10 @@ func walkFS(root string, ignorer *IgnoreMatcher) ([]string, error) {
 		if d.Type()&fs.ModeSymlink != 0 {
 			return nil
 		}
-		if ignorer.Match(rel) || IsSkippedByExtension(rel) {
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		if ignorer.MatchPath(rel, false) || IsSkippedByExtension(rel) {
 			return nil
 		}
 		out = append(out, rel)
