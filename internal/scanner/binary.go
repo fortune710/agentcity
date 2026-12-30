@@ -48,7 +48,7 @@ func IsBinaryFile(path string) bool {
 	if err != nil {
 		return true
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	buf := make([]byte, 8192)
 	n, _ := f.Read(buf)
 	return IsBinaryContent(buf[:n])

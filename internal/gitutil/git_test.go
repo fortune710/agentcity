@@ -37,3 +37,25 @@ func TestLSFilesNonRepo(t *testing.T) {
 	_, err := LSFiles(t.TempDir())
 	require.Error(t, err)
 }
+
+func TestGitAvailableAndDiffRenames(t *testing.T) {
+	assert.True(t, GitAvailable())
+	dir := t.TempDir()
+	renames, err := DiffRenames(dir)
+	require.NoError(t, err)
+	assert.Empty(t, renames)
+
+	cmd := exec.Command("git", "init")
+	cmd.Dir = dir
+	require.NoError(t, cmd.Run())
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n"), 0o600))
+	cmd = exec.Command("git", "add", "a.go")
+	cmd.Dir = dir
+	require.NoError(t, cmd.Run())
+	cmd = exec.Command("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init")
+	cmd.Dir = dir
+	require.NoError(t, cmd.Run())
+	renames, err = DiffRenames(dir)
+	require.NoError(t, err)
+	assert.NotNil(t, renames)
+}
