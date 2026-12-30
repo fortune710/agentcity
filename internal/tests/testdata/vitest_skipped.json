@@ -1,0 +1,27 @@
+{
+  "numFailedTests": 0,
+  "numPassedTests": 0,
+  "numPendingTests": 2,
+  "numTotalTests": 2,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "fullName": "packer skipped one",
+          "status": "pending",
+          "title": "skipped one",
+          "failureMessages": []
+        },
+        {
+          "fullName": "packer todo later",
+          "status": "todo",
+          "title": "todo later",
+          "failureMessages": []
+        }
+      ],
+      "status": "pending",
+      "name": "internal/layout/packer.test.ts"
+    }
+  ]
+}

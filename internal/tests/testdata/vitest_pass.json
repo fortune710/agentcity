@@ -1,0 +1,39 @@
+{
+  "numFailedTestSuites": 0,
+  "numFailedTests": 0,
+  "numPassedTestSuites": 1,
+  "numPassedTests": 2,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "numTotalTestSuites": 1,
+  "numTotalTests": 2,
+  "success": true,
+  "startTime": 1735537450000,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["packer"],
+          "fullName": "packer places buildings",
+          "status": "passed",
+          "title": "places buildings",
+          "duration": 3,
+          "failureMessages": []
+        },
+        {
+          "ancestorTitles": ["packer"],
+          "fullName": "packer is deterministic",
+          "status": "passed",
+          "title": "is deterministic",
+          "duration": 2,
+          "failureMessages": []
+        }
+      ],
+      "startTime": 1735537450000,
+      "endTime": 1735537450100,
+      "status": "passed",
+      "message": "",
+      "name": "internal/layout/packer.test.ts"
+    }
+  ]
+}
