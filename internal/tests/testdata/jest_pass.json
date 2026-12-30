@@ -1,0 +1,22 @@
+{
+  "numFailedTests": 0,
+  "numPassedTests": 1,
+  "numPendingTests": 0,
+  "numTotalTests": 1,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["math"],
+          "fullName": "math adds",
+          "status": "passed",
+          "title": "adds",
+          "failureMessages": []
+        }
+      ],
+      "status": "passed",
+      "name": "src/math.test.js"
+    }
+  ]
+}

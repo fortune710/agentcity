@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite tests="2" failures="1" time="0.005000" name="github.com/fortune710/agentcity/internal/layout">
+    <testcase classname="github.com/fortune710/agentcity/internal/layout" name="TestPackerPlaces" time="0.001000"></testcase>
+    <testcase classname="github.com/fortune710/agentcity/internal/layout" name="TestPackerOverlap" time="0.003000">
+      <failure message="Failed">packer_test.go:42: overlap</failure>
+    </testcase>
+  </testsuite>
+</testsuites>

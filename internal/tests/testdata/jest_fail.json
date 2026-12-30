@@ -1,0 +1,20 @@
+{
+  "numFailedTests": 1,
+  "numPassedTests": 0,
+  "numTotalTests": 1,
+  "success": false,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "fullName": "math divides",
+          "status": "failed",
+          "title": "divides",
+          "failureMessages": ["Error: divide by zero"]
+        }
+      ],
+      "status": "failed",
+      "name": "src/math.spec.js"
+    }
+  ]
+}
