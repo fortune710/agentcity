@@ -1,5 +1,12 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("./scene/WebGPUCanvas", () => ({
+  WebGPUCanvas: ({ children }: { children?: React.ReactNode }) => (
+    <div data-testid="webgpu-canvas">{children}</div>
+  ),
+}));
+
 import { App } from "./App";
 
 describe("App", () => {
