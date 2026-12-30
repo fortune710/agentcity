@@ -20,13 +20,13 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	root.SetErr(stderr)
 
 	root.AddCommand(newVersionCmd(stdout))
-	root.AddCommand(newStubCmd("init", "Initialize a city in a folder"))
+	root.AddCommand(newInitCmd(stdout))
 	root.AddCommand(newStubCmd("scan", "Discover cities under configured roots", "list"))
 	root.AddCommand(newStubCmd("up", "Start the local city server", "serve"))
 	root.AddCommand(newStubCmd("watch", "Headless live file watcher"))
 	root.AddCommand(newStubCmd("hook", "Forward agent hook payloads to the local server"))
 	root.AddCommand(newTestCmd(stdout))
-	root.AddCommand(newStubCmd("replan", "Reclaim empty lots and repack districts"))
+	root.AddCommand(newReplanCmd(stdout))
 	root.AddCommand(newStubCmd("doctor", "Check environment health"))
 
 	return root
