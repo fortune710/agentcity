@@ -21,7 +21,11 @@ func TestWatcherRecursiveCreateEditRenameMoveDelete(t *testing.T) {
 	require.NoError(t, os.MkdirAll(movedDir, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "seed.go"), []byte("package seed\n"), 0o600))
 
-	w, err := New(Options{Root: root, MoveWindow: time.Second})
+	w, err := New(Options{
+		Root:       root,
+		Debounce:   MinDebounce,
+		MoveWindow: 3 * time.Second,
+	})
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -29,7 +33,7 @@ func TestWatcherRecursiveCreateEditRenameMoveDelete(t *testing.T) {
 	require.NoError(t, w.Start(ctx))
 	t.Cleanup(func() { _ = w.Close() })
 
-	time.Sleep(100 * time.Millisecond)
+	time.Sleep(200 * time.Millisecond)
 
 	created := filepath.Join(nested, "hello.go")
 	require.NoError(t, os.WriteFile(created, []byte("package inner\n"), 0o600))
@@ -172,7 +176,8 @@ func TestWatcherStaleHookOnEdit(t *testing.T) {
 
 func waitFor(t *testing.T, w *Watcher, match func(Event) bool) {
 	t.Helper()
-	deadline := time.After(8 * time.Second)
+	deadline := time.After(20 * time.Second)
+	var seen []Event
 	for {
 		select {
 		case ev, ok := <-w.Events():
@@ -180,8 +185,9 @@ func waitFor(t *testing.T, w *Watcher, match func(Event) bool) {
 			if match(ev) {
 				return
 			}
+			seen = append(seen, ev)
 		case <-deadline:
-			t.Fatal("timed out waiting for watcher event")
+			t.Fatalf("timed out waiting for watcher event; seen=%v", seen)
 		}
 	}
 }

@@ -152,3 +152,37 @@ func TestMoveBufferFlushEmitsPending(t *testing.T) {
 	m.Flush()
 	require.Len(t, got, 2)
 }
+
+func TestRenameCreatePairWhenRenameMetaMissingSoleCandidate(t *testing.T) {
+	clock := NewFakeClock(time.Unix(0, 0))
+	var got []Event
+	m := NewMoveBuffer(DefaultMoveWindow, clock, func(ev Event) {
+		got = append(got, ev)
+	})
+
+	// Rename lost hash/inode (lookup miss); sole pending create should still pair.
+	m.Push(Event{Op: Renamed, Path: "pkg/inner/renamed.go"})
+	clock.Advance(20 * time.Millisecond)
+	m.Push(Event{Op: Created, Path: "other/renamed.go", Hash: "xyz", Inode: 99})
+	require.Len(t, got, 1)
+	assert.Equal(t, Moved, got[0].Op)
+	assert.Equal(t, "pkg/inner/renamed.go", got[0].OldPath)
+	assert.Equal(t, "other/renamed.go", got[0].Path)
+	assert.Equal(t, "xyz", got[0].Hash)
+	assert.Equal(t, uint64(99), got[0].Inode)
+}
+
+func TestRenameCreateDoNotPairAmbiguousWithoutMeta(t *testing.T) {
+	clock := NewFakeClock(time.Unix(0, 0))
+	var got []Event
+	m := NewMoveBuffer(DefaultMoveWindow, clock, func(ev Event) {
+		got = append(got, ev)
+	})
+
+	m.Push(Event{Op: Renamed, Path: "a.go"})
+	m.Push(Event{Op: Renamed, Path: "b.go"})
+	m.Push(Event{Op: Created, Path: "c.go", Hash: "1"})
+	assert.Empty(t, got)
+	clock.Advance(DefaultMoveWindow)
+	require.Len(t, got, 3) // two deletes + one create
+}
