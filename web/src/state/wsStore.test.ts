@@ -1,0 +1,205 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createWsStore, type WsEnvelope } from "./wsStore";
+
+class FakeSocket {
+  static instances: FakeSocket[] = [];
+  url: string;
+  readyState = 0;
+  onopen: ((ev: Event) => void) | null = null;
+  onmessage: ((ev: MessageEvent) => void) | null = null;
+  onclose: ((ev: CloseEvent) => void) | null = null;
+  sent: string[] = [];
+
+  constructor(url: string) {
+    this.url = url;
+    FakeSocket.instances.push(this);
+  }
+
+  open() {
+    this.readyState = 1;
+    this.onopen?.(new Event("open"));
+  }
+
+  emit(env: WsEnvelope) {
+    this.onmessage?.({ data: JSON.stringify(env) } as MessageEvent);
+  }
+
+  send(data: string) {
+    this.sent.push(data);
+  }
+
+  close() {
+    this.readyState = 3;
+    this.onclose?.(new CloseEvent("close"));
+  }
+}
+
+function latest(): FakeSocket {
+  const sock = FakeSocket.instances.at(-1);
+  if (!sock) throw new Error("no socket");
+  return sock;
+}
+
+afterEach(() => {
+  FakeSocket.instances = [];
+  vi.useRealTimers();
+});
+
+describe("wsStore", () => {
+  it("hydrates city state from city.snapshot", () => {
+    const store = createWsStore({
+      url: "ws://127.0.0.1:4747/ws",
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    });
+    store.connect();
+    latest().open();
+    latest().emit({
+      type: "city.snapshot",
+      seq: 4,
+      snapshotSeq: 4,
+      payload: {
+        name: "demo",
+        buildings: [{ id: "b_abc", language: "go", tier: "house", loc: 12 }],
+      },
+    });
+
+    const state = store.getState();
+    expect(state.connected).toBe(true);
+    expect(state.snapshotSeq).toBe(4);
+    expect(state.cityName).toBe("demo");
+    expect(state.buildings).toEqual([
+      { id: "b_abc", language: "go", tier: "house", loc: 12 },
+    ]);
+    store.disconnect();
+  });
+
+  it("drops events whose seq is less than or equal to snapshotSeq", () => {
+    const store = createWsStore({
+      url: "ws://127.0.0.1:4747/ws",
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    });
+    store.connect();
+    latest().open();
+    latest().emit({
+      type: "city.snapshot",
+      seq: 10,
+      snapshotSeq: 10,
+      payload: {
+        name: "demo",
+        buildings: [{ id: "b_abc", language: "go", tier: "house", loc: 12 }],
+      },
+    });
+    latest().emit({
+      type: "building.updated",
+      seq: 10,
+      payload: { buildingId: "b_abc", newLoc: 99, language: "go", tier: "house" },
+    });
+    latest().emit({
+      type: "building.updated",
+      seq: 9,
+      payload: { buildingId: "b_abc", newLoc: 50, language: "go", tier: "house" },
+    });
+
+    expect(store.getState().buildings[0]?.loc).toBe(12);
+    store.disconnect();
+  });
+
+  it("applies building.updated events newer than snapshotSeq", () => {
+    const store = createWsStore({
+      url: "ws://127.0.0.1:4747/ws",
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    });
+    store.connect();
+    latest().open();
+    latest().emit({
+      type: "city.snapshot",
+      seq: 1,
+      snapshotSeq: 1,
+      payload: {
+        buildings: [{ id: "b_abc", language: "go", tier: "house", loc: 12 }],
+      },
+    });
+    latest().emit({
+      type: "building.updated",
+      seq: 2,
+      payload: {
+        buildingId: "b_abc",
+        newLoc: 180,
+        language: "ts",
+        tier: "midrise",
+      },
+    });
+
+    expect(store.getState().buildings[0]).toMatchObject({
+      loc: 180,
+      language: "ts",
+      tier: "midrise",
+    });
+    store.disconnect();
+  });
+
+  it("reconnects and reconciles from a fresh snapshot", () => {
+    vi.useFakeTimers();
+    const store = createWsStore({
+      url: "ws://127.0.0.1:4747/ws",
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+      reconnectMs: 25,
+    });
+    store.connect();
+    latest().open();
+    latest().emit({
+      type: "city.snapshot",
+      seq: 1,
+      snapshotSeq: 1,
+      payload: {
+        buildings: [{ id: "b_abc", language: "go", tier: "house", loc: 12 }],
+      },
+    });
+
+    latest().close();
+    expect(store.getState().connected).toBe(false);
+
+    vi.advanceTimersByTime(25);
+    expect(FakeSocket.instances).toHaveLength(2);
+    latest().open();
+    latest().emit({
+      type: "city.snapshot",
+      seq: 20,
+      snapshotSeq: 20,
+      payload: {
+        buildings: [{ id: "b_abc", language: "go", tier: "midrise", loc: 200 }],
+      },
+    });
+    latest().emit({
+      type: "building.updated",
+      seq: 19,
+      payload: { buildingId: "b_abc", newLoc: 1, language: "py", tier: "house" },
+    });
+
+    const state = store.getState();
+    expect(state.connected).toBe(true);
+    expect(state.snapshotSeq).toBe(20);
+    expect(state.buildings[0]).toMatchObject({
+      loc: 200,
+      language: "go",
+      tier: "midrise",
+    });
+    store.disconnect();
+  });
+
+  it("sends diff.request for a building click", () => {
+    const store = createWsStore({
+      url: "ws://127.0.0.1:4747/ws",
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    });
+    store.connect();
+    latest().open();
+    store.requestDiff("b_abc");
+    expect(latest().sent).toHaveLength(1);
+    expect(JSON.parse(latest().sent[0] ?? "")).toEqual({
+      type: "diff.request",
+      payload: { buildingId: "b_abc" },
+    });
+    store.disconnect();
+  });
+});
