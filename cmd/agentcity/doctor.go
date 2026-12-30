@@ -1,5 +1,7 @@
 package main
 
+// Tip branch CI: keep Actions green after stack propagations.
+
 import (
 	"fmt"
 	"io"
