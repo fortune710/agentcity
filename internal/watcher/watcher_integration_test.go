@@ -1,0 +1,185 @@
+package watcher
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestWatcherRecursiveCreateEditRenameMoveDelete(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "seed.go"), []byte("package seed\n"), 0o600))
+
+	w, err := New(Options{Root: root})
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, w.Start(ctx))
+	t.Cleanup(func() { _ = w.Close() })
+
+	time.Sleep(50 * time.Millisecond)
+
+	nested := filepath.Join(root, "pkg", "inner")
+	require.NoError(t, os.MkdirAll(nested, 0o750))
+	created := filepath.Join(nested, "hello.go")
+	require.NoError(t, os.WriteFile(created, []byte("package inner\n"), 0o600))
+	waitFor(t, w, func(ev Event) bool {
+		return ev.Op == Created && ev.Path == "pkg/inner/hello.go"
+	})
+
+	require.NoError(t, os.WriteFile(created, []byte("package inner\n// edit\n"), 0o600))
+	waitFor(t, w, func(ev Event) bool {
+		return ev.Op == Modified && ev.Path == "pkg/inner/hello.go"
+	})
+
+	renamed := filepath.Join(nested, "renamed.go")
+	require.NoError(t, os.Rename(created, renamed))
+	waitFor(t, w, func(ev Event) bool {
+		return ev.Op == Moved && ev.OldPath == "pkg/inner/hello.go" && ev.Path == "pkg/inner/renamed.go"
+	})
+
+	movedDir := filepath.Join(root, "other")
+	require.NoError(t, os.MkdirAll(movedDir, 0o750))
+	moved := filepath.Join(movedDir, "renamed.go")
+	require.NoError(t, os.Rename(renamed, moved))
+	waitFor(t, w, func(ev Event) bool {
+		return ev.Op == Moved && ev.OldPath == "pkg/inner/renamed.go" && ev.Path == "other/renamed.go"
+	})
+
+	require.NoError(t, os.Remove(moved))
+	waitFor(t, w, func(ev Event) bool {
+		return ev.Op == Deleted && ev.Path == "other/renamed.go"
+	})
+}
+
+func TestWatcherIgnoresRulesAndBinaries(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".gitignore"), []byte("ignored/\n*.log\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".agentcityignore"), []byte("secret/\n"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "ignored"), 0o750))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "secret"), 0o750))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "node_modules", "pkg"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "keep.go"), []byte("package keep\n"), 0o600))
+
+	w, err := New(Options{Root: root})
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, w.Start(ctx))
+	t.Cleanup(func() { _ = w.Close() })
+	time.Sleep(50 * time.Millisecond)
+
+	require.NoError(t, os.WriteFile(filepath.Join(root, "ignored", "skip.go"), []byte("package skip\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "secret", "token.go"), []byte("package secret\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "node_modules", "pkg", "index.js"), []byte("export {}\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "notes.log"), []byte("log\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "logo.png"), []byte("\x89PNG\r\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "nul.go"), []byte("a\x00b"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "keep.go"), []byte("package keep\n// changed\n"), 0o600))
+
+	waitFor(t, w, func(ev Event) bool {
+		return ev.Op == Modified && ev.Path == "keep.go"
+	})
+
+	deadline := time.Now().Add(250 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		select {
+		case ev := <-w.Events():
+			assert.NotContains(t, ev.Path, "ignored/")
+			assert.NotContains(t, ev.Path, "secret/")
+			assert.NotContains(t, ev.Path, "node_modules/")
+			assert.NotEqual(t, "notes.log", ev.Path)
+			assert.NotEqual(t, "logo.png", ev.Path)
+			assert.NotEqual(t, "nul.go", ev.Path)
+		default:
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+}
+
+func TestWatcherAtomicSaveEmitsModified(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "main.go")
+	require.NoError(t, os.WriteFile(target, []byte("package main\n"), 0o600))
+
+	w, err := New(Options{Root: root})
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, w.Start(ctx))
+	t.Cleanup(func() { _ = w.Close() })
+	time.Sleep(50 * time.Millisecond)
+
+	tmp := filepath.Join(root, "main.go.tmp")
+	require.NoError(t, os.WriteFile(tmp, []byte("package main\n// saved\n"), 0o600))
+	require.NoError(t, os.Rename(tmp, target))
+
+	waitFor(t, w, func(ev Event) bool {
+		return (ev.Op == Modified || ev.Op == Created) && ev.Path == "main.go"
+	})
+}
+
+func TestWatcherShutdownClosesEvents(t *testing.T) {
+	root := t.TempDir()
+	w, err := New(Options{Root: root})
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	require.NoError(t, w.Start(ctx))
+	cancel()
+	require.NoError(t, w.Close())
+
+	select {
+	case _, ok := <-w.Events():
+		assert.False(t, ok)
+	case <-time.After(2 * time.Second):
+		t.Fatal("events channel was not closed")
+	}
+}
+
+func TestWatcherStaleHookOnEdit(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "app.go")
+	require.NoError(t, os.WriteFile(path, []byte("package app\n"), 0o600))
+
+	var stalePath string
+	w, err := New(Options{
+		Root: root,
+		OnStale: func(p string, _ time.Time) {
+			stalePath = p
+		},
+	})
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, w.Start(ctx))
+	t.Cleanup(func() { _ = w.Close() })
+	time.Sleep(50 * time.Millisecond)
+
+	require.NoError(t, os.WriteFile(path, []byte("package app\n// edit\n"), 0o600))
+	waitFor(t, w, func(ev Event) bool {
+		return ev.Op == Modified && ev.Path == "app.go"
+	})
+	assert.Equal(t, "app.go", stalePath)
+}
+
+func waitFor(t *testing.T, w *Watcher, match func(Event) bool) {
+	t.Helper()
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case ev, ok := <-w.Events():
+			require.True(t, ok, "events closed while waiting")
+			if match(ev) {
+				return
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for watcher event")
+		}
+	}
+}
