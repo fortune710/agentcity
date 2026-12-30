@@ -34,7 +34,7 @@ func newTestCmd(stdout io.Writer) *cobra.Command {
 			} else if !filepath.IsAbs(reportDir) {
 				reportDir = filepath.Join(abs, reportDir)
 			}
-			if err := os.MkdirAll(reportDir, 0o755); err != nil {
+			if err := os.MkdirAll(reportDir, 0o750); err != nil {
 				return err
 			}
 			injected := injectReporterFlags(args, reportDir)
@@ -71,7 +71,7 @@ func persistRuntimeState(cityRoot string, st *tests.State) error {
 	if err != nil {
 		return err
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	return store.SaveState(st)
 }
 

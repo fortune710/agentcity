@@ -1,0 +1,113 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/fortune710/agentcity/internal/city"
+	"github.com/fortune710/agentcity/internal/layout"
+	"github.com/fortune710/agentcity/internal/metrics"
+	"github.com/fortune710/agentcity/internal/protocol"
+	"github.com/fortune710/agentcity/internal/scanner"
+)
+
+func loadCity(root string) (*city.City, error) {
+	path := filepath.Join(root, ".agentcity", "city.json")
+	data, err := os.ReadFile(path) //nolint:gosec
+	if err != nil {
+		return nil, fmt.Errorf("read city.json: %w", err)
+	}
+	return city.ParseCityJSON(data)
+}
+
+func writeCity(root string, c *city.City) error {
+	path := filepath.Join(root, ".agentcity", "city.json")
+	payload, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	payload = append(payload, '\n')
+	return os.WriteFile(path, payload, 0o644) //nolint:gosec
+}
+
+func analyzeFiles(files []scanner.File) (map[string]metrics.FileMetrics, []layout.FileSpec, error) {
+	out := make(map[string]metrics.FileMetrics, len(files))
+	specs := make([]layout.FileSpec, 0, len(files))
+	for _, f := range files {
+		src, err := os.ReadFile(f.AbsPath) //nolint:gosec
+		if err != nil {
+			return nil, nil, err
+		}
+		loc := metrics.CountLOC(f.RelPath, src)
+		lang := metrics.DetectLanguage(f.RelPath)
+		tier := metrics.ResolveTier(loc, "")
+		fp := metrics.FootprintFromFuncs(metrics.EstimateFuncCount(src))
+		m := metrics.FileMetrics{LOC: loc, Language: lang, Tier: tier, Footprint: fp, Hash: f.Hash}
+		rel := filepath.ToSlash(f.RelPath)
+		out[rel] = m
+		specs = append(specs, layout.FileSpec{Path: rel, Hash: f.Hash, Footprint: fp})
+	}
+	return out, specs, nil
+}
+
+func rebuildCity(root string, prev *city.City) (*city.City, []city.Finding, map[string]metrics.FileMetrics, error) {
+	files, err := scanner.Scan(root)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	fileMetrics, specs, err := analyzeFiles(files)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	packed, err := layout.Pack(prev, specs, layout.PackOptions{})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if prev != nil {
+		packed.Name = prev.Name
+		packed.CityID = prev.CityID
+		packed.Overrides = prev.Overrides
+	}
+	res, err := city.Reconcile(packed, files, fileMetrics)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return res.City, res.Findings, fileMetrics, nil
+}
+
+func scanRoot(root string) ([]scanner.File, error) {
+	return scanner.Scan(root)
+}
+
+func reconcileCity(c *city.City, files []scanner.File, fileMetrics map[string]metrics.FileMetrics) ([]city.Finding, error) {
+	res, err := city.Reconcile(c, files, fileMetrics)
+	if err != nil {
+		return nil, err
+	}
+	return res.Findings, nil
+}
+
+func snapshotFromCity(c *city.City, fileMetrics map[string]metrics.FileMetrics) protocol.CitySnapshot {
+	buildings := make([]protocol.SnapshotBuilding, 0, len(c.Buildings))
+	for _, b := range c.Buildings {
+		sb := protocol.SnapshotBuilding{
+			ID:         b.ID,
+			DistrictID: b.DistrictID,
+			LotStatus:  b.LotStatus,
+			Language:   "text",
+			Tier:       "house",
+		}
+		if b.Path != nil {
+			sb.Path = *b.Path
+			if m, ok := fileMetrics[*b.Path]; ok {
+				sb.Language = m.Language
+				sb.Tier = string(m.Tier)
+				sb.Loc = m.LOC
+			}
+		}
+		buildings = append(buildings, sb)
+	}
+	return protocol.CitySnapshot{Name: c.Name, Buildings: buildings}
+}

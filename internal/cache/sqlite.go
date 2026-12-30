@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/fortune710/agentcity/internal/tests"
-	_ "modernc.org/sqlite"
+	_ "modernc.org/sqlite" // SQLite driver registration for database/sql
 )
 
 // DefaultThreshold is the building count above which SQLite is used.
@@ -22,7 +22,7 @@ type Store struct{ db *sql.DB }
 
 // Open creates or opens a SQLite cache at path.
 func Open(path string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return nil, fmt.Errorf("mkdir cache dir: %w", err)
 	}
 	db, err := sql.Open("sqlite", path)
@@ -45,7 +45,7 @@ func (s *Store) SaveState(st *tests.State) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`DELETE FROM building_state`); err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func (s *Store) LoadState() (*tests.State, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	st := tests.NewState()
 	for rows.Next() {
 		var id, payload string

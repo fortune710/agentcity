@@ -70,16 +70,21 @@ jobs:
   e2e-playwright:
     name: e2e-playwright
     runs-on: ubuntu-latest
-    # Placeholder until DEF-278/279 land Playwright specs; keep job green.
+    defaults:
+      run:
+        working-directory: web
     steps:
       - uses: actions/checkout@v4
-      - name: Skip until e2e specs exist
-        run: |
-          if [ -d web/e2e ] && ls web/e2e/*.{ts,tsx,js} >/dev/null 2>&1; then
-            echo "e2e specs present — wire Playwright in a later PR"
-            exit 1
-          fi
-          echo "No Playwright specs yet; skipping"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run Playwright e2e
+        run: npm run test:e2e
 
   build-and-goreleaser-snapshot:
     name: build-and-goreleaser-snapshot

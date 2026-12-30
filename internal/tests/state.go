@@ -11,6 +11,7 @@ import (
 // Status is a building's runtime test status.
 type Status string
 
+// Runtime test status values persisted in state.json.
 const (
 	StatusPass    Status = "pass"
 	StatusFail    Status = "fail"
@@ -59,6 +60,7 @@ type Report struct {
 	Cases  []Case
 }
 
+// Normalized per-case statuses used by report parsers.
 const (
 	CasePass = "pass"
 	CaseFail = "fail"
@@ -151,7 +153,7 @@ func (s *State) MarkStale(buildingID string, editTime time.Time) bool {
 }
 
 func atomicWrite(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".state-*.tmp")
@@ -159,9 +161,9 @@ func atomicWrite(path string, data []byte) error {
 		return err
 	}
 	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
+	defer func() { _ = os.Remove(tmpName) }()
 	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return err
 	}
 	if err := tmp.Close(); err != nil {
