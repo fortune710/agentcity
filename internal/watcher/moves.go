@@ -106,7 +106,32 @@ func (m *MoveBuffer) takeMatch(list *[]*pendingMove, ev Event) (Event, bool) {
 		*list = append((*list)[:i], (*list)[i+1:]...)
 		return item.ev, true
 	}
+	// When rename metadata was lost (lookup miss) but exactly one candidate is
+	// pending on the other side, pair them — common under busy -race CI.
+	if len(*list) == 1 {
+		item := (*list)[0]
+		var renamed, created Event
+		if ev.Op == Created {
+			renamed, created = item.ev, ev
+		} else {
+			renamed, created = ev, item.ev
+		}
+		if solePairable(renamed, created) {
+			item.timer.Stop()
+			*list = (*list)[:0]
+			return item.ev, true
+		}
+	}
 	return Event{}, false
+}
+
+func solePairable(renamed, created Event) bool {
+	if renamed.Path == "" || created.Path == "" || renamed.Path == created.Path {
+		return false
+	}
+	renameMetaMissing := renamed.Hash == "" && renamed.Inode == 0
+	createMetaMissing := created.Hash == "" && created.Inode == 0
+	return renameMetaMissing || createMetaMissing
 }
 
 func (m *MoveBuffer) hold(list *[]*pendingMove, ev Event, fallback Op) {
