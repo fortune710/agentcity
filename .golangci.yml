@@ -2,12 +2,6 @@ run:
   timeout: 5m
   tests: true
 
-issues:
-  exclude-dirs:
-    - node_modules
-    - web/dist
-    - dist
-
 linters:
   enable:
     - errcheck
@@ -33,6 +27,11 @@ linters-settings:
     excludes:
       - G104
 
+issues:
+  exclude-dirs:
+    - node_modules
+    - web/dist
+    - dist
   exclude-use-default: false
   max-issues-per-linter: 0
   max-same-issues: 0
