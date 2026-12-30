@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agentcity.dev/schemas/city.v1.schema.json",
+  "version": 1,
+  "name": "golden-city",
+  "grid": {
+    "unit": 1,
+    "roadWidth": 2
+  },
+  "districts": [],
+  "buildings": [],
+  "overrides": {
+    "hiddenFolders": [
+      "vendor",
+      "dist",
+      "node_modules",
+      ".git"
+    ]
+  }
+}
