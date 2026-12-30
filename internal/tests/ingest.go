@@ -11,6 +11,7 @@ import (
 
 // LoadBuildingIndex reads rename-stable IDs from .agentcity/city.json.
 func LoadBuildingIndex(cityRoot string) (BuildingIndex, error) {
+	// #nosec G304 -- cityRoot is an explicit city directory chosen by the CLI caller
 	data, err := os.ReadFile(filepath.Join(cityRoot, ".agentcity", "city.json"))
 	if err != nil {
 		return nil, fmt.Errorf("read city.json: %w", err)
@@ -69,6 +70,7 @@ func IngestReports(cityRoot, reportDir string, runAt time.Time, coverage Coverag
 
 func parseReportFile(path string) (*Report, error) {
 	lower := strings.ToLower(path)
+	// #nosec G304 -- path comes from os.ReadDir over the caller-provided reports directory
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
