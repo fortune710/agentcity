@@ -33,8 +33,20 @@ func Init(root string, opts Options) (*City, error) {
 	if _, err := os.Stat(cityPath); err == nil && !opts.Force {
 		return nil, fmt.Errorf("city already exists at %s (use --force to overwrite)", cityPath)
 	}
+
+	gitignoreBody, hadGitignore, err := readGitignoreIfPresent(abs)
+	if err != nil {
+		return nil, err
+	}
+	dirPatterns := parseGitignoreDirectoryPatterns(gitignoreBody)
+
 	if err := os.MkdirAll(agentDir, 0o750); err != nil {
 		return nil, fmt.Errorf("create .agentcity: %w", err)
+	}
+
+	hidden := []string{"vendor", "dist", "node_modules", ".git"}
+	if hadGitignore {
+		hidden = mergeHiddenFolders(hidden, dirPatterns)
 	}
 
 	c := &City{
@@ -45,7 +57,7 @@ func Init(root string, opts Options) (*City, error) {
 		Districts: []District{},
 		Buildings: []Building{},
 		Overrides: Overrides{
-			HiddenFolders: []string{"vendor", "dist", "node_modules", ".git"},
+			HiddenFolders: hidden,
 		},
 	}
 	if err := Validate(c); err != nil {
@@ -62,6 +74,11 @@ func Init(root string, opts Options) (*City, error) {
 	}
 	if err := EnsureGitignore(abs); err != nil {
 		return nil, err
+	}
+	if hadGitignore {
+		if err := importGitignoreDirectoryIgnores(abs, dirPatterns); err != nil {
+			return nil, err
+		}
 	}
 	return c, nil
 }
