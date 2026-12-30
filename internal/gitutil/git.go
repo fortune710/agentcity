@@ -9,10 +9,17 @@ import (
 	"strings"
 )
 
-// IsRepo reports whether root contains a .git directory.
+// IsRepo reports whether root is a Git working tree (.git directory or gitfile).
 func IsRepo(root string) bool {
 	info, err := os.Stat(filepath.Join(root, ".git"))
-	return err == nil && info.IsDir()
+	if err != nil {
+		return false
+	}
+	if info.IsDir() {
+		return true
+	}
+	// Linked worktrees / some submodule checkouts use a .git file.
+	return info.Mode().IsRegular()
 }
 
 // GitAvailable reports whether the git binary is on PATH.
@@ -45,23 +52,39 @@ func LSFiles(root string) ([]string, error) {
 	return out, nil
 }
 
-// DiffRenames returns rename pairs from `git diff -M --name-status` when available.
+// DiffRenames returns rename pairs from `git diff --name-status -z -M HEAD`.
 func DiffRenames(root string) (map[string]string, error) {
 	if !IsRepo(root) || !GitAvailable() {
 		return map[string]string{}, nil
 	}
-	cmd := exec.Command("git", "diff", "-M", "--name-status", "HEAD")
+	cmd := exec.Command("git", "diff", "--name-status", "-z", "-M", "HEAD")
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
 		return map[string]string{}, nil
 	}
 	renames := map[string]string{}
-	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) >= 3 && strings.HasPrefix(fields[0], "R") {
-			renames[fields[1]] = fields[2]
+	parts := bytes.Split(out, []byte{0})
+	for i := 0; i < len(parts); {
+		status := string(parts[i])
+		if status == "" {
+			i++
+			continue
 		}
+		if strings.HasPrefix(status, "R") {
+			if i+2 >= len(parts) {
+				break
+			}
+			oldPath := filepath.ToSlash(string(parts[i+1]))
+			newPath := filepath.ToSlash(string(parts[i+2]))
+			if oldPath != "" && newPath != "" {
+				renames[oldPath] = newPath
+			}
+			i += 3
+			continue
+		}
+		// Other statuses: STATUS\0PATH\0
+		i += 2
 	}
 	return renames, nil
 }
