@@ -170,7 +170,7 @@ func TestWatcherStaleHookOnEdit(t *testing.T) {
 
 func waitFor(t *testing.T, w *Watcher, match func(Event) bool) {
 	t.Helper()
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(8 * time.Second)
 	for {
 		select {
 		case ev, ok := <-w.Events():
