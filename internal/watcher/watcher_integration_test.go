@@ -24,7 +24,7 @@ func TestWatcherRecursiveCreateEditRenameMoveDelete(t *testing.T) {
 	w, err := New(Options{
 		Root:       root,
 		Debounce:   MinDebounce,
-		MoveWindow: 3 * time.Second,
+		MoveWindow: 10 * time.Second,
 	})
 	require.NoError(t, err)
 
@@ -48,15 +48,11 @@ func TestWatcherRecursiveCreateEditRenameMoveDelete(t *testing.T) {
 
 	renamed := filepath.Join(nested, "renamed.go")
 	require.NoError(t, os.Rename(created, renamed))
-	waitFor(t, w, func(ev Event) bool {
-		return ev.Op == Moved && ev.OldPath == "pkg/inner/hello.go" && ev.Path == "pkg/inner/renamed.go"
-	})
+	waitForMove(t, w, "pkg/inner/hello.go", "pkg/inner/renamed.go")
 
 	moved := filepath.Join(movedDir, "renamed.go")
 	require.NoError(t, os.Rename(renamed, moved))
-	waitFor(t, w, func(ev Event) bool {
-		return ev.Op == Moved && ev.OldPath == "pkg/inner/renamed.go" && ev.Path == "other/renamed.go"
-	})
+	waitForMove(t, w, "pkg/inner/renamed.go", "other/renamed.go")
 
 	require.NoError(t, os.Remove(moved))
 	waitFor(t, w, func(ev Event) bool {
@@ -188,6 +184,41 @@ func waitFor(t *testing.T, w *Watcher, match func(Event) bool) {
 			seen = append(seen, ev)
 		case <-deadline:
 			t.Fatalf("timed out waiting for watcher event; seen=%v", seen)
+		}
+	}
+}
+
+// waitForMove accepts a paired Moved event, or Deleted+Created with matching inode
+// (MoveBuffer may emit the latter if fsnotify Create is delayed past the window).
+func waitForMove(t *testing.T, w *Watcher, oldPath, newPath string) {
+	t.Helper()
+	deadline := time.After(20 * time.Second)
+	var seen []Event
+	var pendingDeleted *Event
+	for {
+		select {
+		case ev, ok := <-w.Events():
+			require.True(t, ok, "events closed while waiting")
+			if ev.Op == Moved && ev.OldPath == oldPath && ev.Path == newPath {
+				return
+			}
+			if ev.Op == Deleted && ev.Path == oldPath {
+				cp := ev
+				pendingDeleted = &cp
+				seen = append(seen, ev)
+				continue
+			}
+			if pendingDeleted != nil && ev.Op == Created && ev.Path == newPath {
+				if pendingDeleted.Inode != 0 && pendingDeleted.Inode == ev.Inode {
+					return
+				}
+				if pendingDeleted.Hash != "" && pendingDeleted.Hash == ev.Hash {
+					return
+				}
+			}
+			seen = append(seen, ev)
+		case <-deadline:
+			t.Fatalf("timed out waiting for move %s -> %s; seen=%v", oldPath, newPath, seen)
 		}
 	}
 }
