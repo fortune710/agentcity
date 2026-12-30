@@ -36,24 +36,148 @@ export function buildRoadGraph(districts: DistrictBounds[], roadWidth: number): 
     }
   }
 
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const connected = new Set<string>();
+
+  const connect = (a: DistrictBounds, b: DistrictBounds) => {
+    const key = districtPairKey(a.id, b.id);
+    if (connected.has(key)) return;
+    const [from, to] = facingCorners(a, b, nodeMap);
+    edges.push({ id: key, from, to, arterial: true });
+    connected.add(key);
+  };
+
   // Connect neighboring districts with arterials
   for (let i = 0; i < sorted.length; i++) {
     for (let j = i + 1; j < sorted.length; j++) {
       const a = sorted[i];
       const b = sorted[j];
-      const aCenter = { x: a.x + a.w / 2, z: a.z + a.d / 2 };
-      const bCenter = { x: b.x + b.w / 2, z: b.z + b.d / 2 };
+      const aCenter = districtCenter(a);
+      const bCenter = districtCenter(b);
       const dx = aCenter.x - bCenter.x;
       const dz = aCenter.z - bCenter.z;
       if (Math.hypot(dx, dz) < Math.max(a.w, b.w) + Math.max(a.d, b.d) + roadWidth * 4) {
-        const from = `${a.id}_c1`;
-        const to = `${b.id}_c0`;
-        edges.push({ id: `${a.id}_${b.id}`, from, to, arterial: true });
+        connect(a, b);
       }
     }
   }
 
+  // Join any remaining disconnected components so every district pair has a route.
+  while (sorted.length > 1) {
+    const components = districtComponents(sorted, edges);
+    if (components.length <= 1) break;
+    let best: { a: DistrictBounds; b: DistrictBounds; dist: number } | null = null;
+    for (let i = 0; i < components.length; i++) {
+      for (let j = i + 1; j < components.length; j++) {
+        for (const a of components[i]) {
+          for (const b of components[j]) {
+            const dist = Math.hypot(
+              districtCenter(a).x - districtCenter(b).x,
+              districtCenter(a).z - districtCenter(b).z,
+            );
+            if (
+              !best ||
+              dist < best.dist ||
+              (dist === best.dist && districtPairKey(a.id, b.id) < districtPairKey(best.a.id, best.b.id))
+            ) {
+              best = { a, b, dist };
+            }
+          }
+        }
+      }
+    }
+    if (!best) break;
+    connect(best.a, best.b);
+  }
+
   return { nodes, edges };
+}
+
+function districtCenter(d: DistrictBounds): Vec2 {
+  return { x: d.x + d.w / 2, z: d.z + d.d / 2 };
+}
+
+function districtPairKey(a: string, b: string): string {
+  return a < b ? `${a}_${b}` : `${b}_${a}`;
+}
+
+function facingCorners(
+  a: DistrictBounds,
+  b: DistrictBounds,
+  nodeMap: Map<string, RoadNode>,
+): [string, string] {
+  const ac = districtCenter(a);
+  const bc = districtCenter(b);
+  const dx = bc.x - ac.x;
+  const dz = bc.z - ac.z;
+  let pairs: [string, string][];
+  if (Math.abs(dx) >= Math.abs(dz)) {
+    pairs =
+      dx >= 0
+        ? [
+            [`${a.id}_c1`, `${b.id}_c0`],
+            [`${a.id}_c2`, `${b.id}_c3`],
+          ]
+        : [
+            [`${a.id}_c0`, `${b.id}_c1`],
+            [`${a.id}_c3`, `${b.id}_c2`],
+          ];
+  } else {
+    pairs =
+      dz >= 0
+        ? [
+            [`${a.id}_c3`, `${b.id}_c0`],
+            [`${a.id}_c2`, `${b.id}_c1`],
+          ]
+        : [
+            [`${a.id}_c0`, `${b.id}_c3`],
+            [`${a.id}_c1`, `${b.id}_c2`],
+          ];
+  }
+  let best = pairs[0];
+  let bestDist = Infinity;
+  for (const pair of pairs) {
+    const from = nodeMap.get(pair[0])!;
+    const to = nodeMap.get(pair[1])!;
+    const dist = Math.hypot(from.pos.x - to.pos.x, from.pos.z - to.pos.z);
+    if (dist < bestDist) {
+      best = pair;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+function districtComponents(districts: DistrictBounds[], edges: RoadEdge[]): DistrictBounds[][] {
+  const parent = new Map<string, string>();
+  const find = (id: string): string => {
+    const p = parent.get(id) ?? id;
+    if (p !== id) {
+      const root = find(p);
+      parent.set(id, root);
+      return root;
+    }
+    return id;
+  };
+  const union = (a: string, b: string) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(ra, rb);
+  };
+  for (const d of districts) parent.set(d.id, d.id);
+  for (const e of edges) {
+    const a = e.from.replace(/_c\d+$/, "");
+    const b = e.to.replace(/_c\d+$/, "");
+    if (parent.has(a) && parent.has(b)) union(a, b);
+  }
+  const groups = new Map<string, DistrictBounds[]>();
+  for (const d of districts) {
+    const root = find(d.id);
+    const list = groups.get(root) ?? [];
+    list.push(d);
+    groups.set(root, list);
+  }
+  return [...groups.values()];
 }
 
 /** A* pathfinder over the road graph. */
