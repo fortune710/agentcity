@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 // Options configures city initialization.
@@ -66,9 +65,10 @@ func Init(root string, opts Options) (*City, error) {
 	return c, nil
 }
 
-// NewBuildingID returns a stable-looking b_<short-hash> id.
+// NewBuildingID returns a stable-looking b_<short-hash> id from seed.
+// Pass a rename-stable seed (typically content hash and/or original path).
 func NewBuildingID(seed string) string {
-	sum := sha256.Sum256([]byte(seed + "|" + time.Now().UTC().Format(time.RFC3339Nano)))
+	sum := sha256.Sum256([]byte(seed))
 	return "b_" + hex.EncodeToString(sum[:])[:6]
 }
 
