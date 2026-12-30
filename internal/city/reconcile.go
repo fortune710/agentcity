@@ -325,8 +325,17 @@ func looksIgnoredPath(rel string) bool {
 	case "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "go.sum", "Cargo.lock", "poetry.lock":
 		return true
 	}
-	for _, part := range strings.Split(slash, "/") {
-		if part != "." && strings.HasPrefix(part, ".") {
+	parts := strings.Split(slash, "/")
+	last := len(parts) - 1
+	for i, part := range parts {
+		if part == "" || part == "." {
+			continue
+		}
+		if !strings.HasPrefix(part, ".") {
+			continue
+		}
+		// Hidden directories only — not the final file component.
+		if i < last {
 			return true
 		}
 	}
