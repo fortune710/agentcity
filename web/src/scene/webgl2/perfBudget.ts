@@ -157,11 +157,15 @@ export interface CameraFraming {
 }
 
 export function cameraFraming(extent: CityExtent, buildingCount: number): CameraFraming {
-  const camDist = Math.max(58, extent.span * 0.85);
-  const zoom = buildingCount > 80 ? Math.max(1.6, 420 / extent.span) : 14;
+  // Steep three-quarter aerial so the ground fills the frame (shallow angles
+  // leave a huge clear-color "sky" band under the ground horizon).
+  const span = Math.max(extent.span, 12);
+  const camDist = Math.max(18, Math.min(40, span * 0.55 + 8));
+  const zoomBase = buildingCount > 80 ? 700 : 900;
+  const zoom = Math.max(16, Math.min(48, zoomBase / span));
   return {
-    position: [extent.cx + camDist, camDist * 0.9, extent.cz + camDist],
-    lookAt: [extent.cx, 0, extent.cz],
+    position: [extent.cx + camDist * 0.55, camDist * 1.15, extent.cz + camDist * 0.55],
+    lookAt: [extent.cx, 0.5, extent.cz],
     zoom,
     camDist,
   };

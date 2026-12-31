@@ -1,4 +1,11 @@
 import { asArchetype, selectKit, type Archetype, type KitSelection } from "../buildingKit";
+import {
+  densifyDistrictBounds,
+  relocateBuildingsToDenseDistricts,
+  sidewalksForDistricts,
+  type SidewalkSegment,
+} from "../denseLayout";
+import { RICH_DEMO_CITY_SNAPSHOT } from "../demoCity";
 import { facadeParamsFromKit, type FacadeParams } from "../facadeShader";
 import { paletteFor, type Palette } from "../palettes";
 import { buildRoadGraph, type DistrictBounds, type RoadGraph } from "../roadGraph";
@@ -69,66 +76,15 @@ export interface CitySceneModel {
   buildings: SceneBuilding[];
   lots: SceneLot[];
   roads: RoadGraph;
+  sidewalks: SidewalkSegment[];
   water: WaterPlane[];
   traffic: TrafficCar[];
   massing: DistrictMassing[];
   districts: DistrictBounds[];
 }
 
-export const DEMO_CITY_SNAPSHOT: Required<
-  Pick<CitySnapshotInput, "name" | "cityId" | "grid" | "districts" | "buildings">
-> = {
-  name: "demo",
-  cityId: "cty_demo",
-  grid: { unit: 1, roadWidth: 2 },
-  districts: [
-    {
-      id: "dst_core",
-      path: "core",
-      bounds: { x: 0, z: 0, w: 24, d: 18 },
-      spareLots: [{ x: 18, z: 12, w: 4, d: 4 }],
-    },
-    {
-      id: "dst_web",
-      path: "web",
-      bounds: { x: 32, z: 0, w: 20, d: 16 },
-      spareLots: [{ x: 46, z: 10, w: 4, d: 4 }],
-    },
-  ],
-  buildings: [
-    building("b_go_main", "core/main.go", "dst_core", "go", "midrise", 220, 2, 2, 3, 3),
-    building("b_go_scan", "core/scan.go", "dst_core", "go", "house", 80, 8, 2, 2, 2),
-    building("b_ts_app", "web/src/App.tsx", "dst_web", "ts", "house", 64, 34, 3, 2, 2),
-    building("b_py_cli", "tools/cli.py", "dst_core", "py", "house", 40, 2, 8, 2, 2),
-    building("b_rs_eng", "engine/lib.rs", "dst_web", "rs", "tower", 640, 40, 4, 3, 3),
-    building("b_md_readme", "README.md", "dst_web", "md", "house", 30, 34, 9, 2, 2),
-  ],
-};
-
-function building(
-  id: string,
-  path: string,
-  districtId: string,
-  language: string,
-  tier: string,
-  loc: number,
-  x: number,
-  z: number,
-  w: number,
-  d: number,
-): SceneBuildingInput {
-  return {
-    id,
-    path,
-    districtId,
-    language,
-    tier,
-    loc,
-    lotStatus: "occupied",
-    pos: { x, z },
-    footprint: { w, d },
-  };
-}
+/** Rich bundled demo city (30–80 buildings) for ?demo=1 recording. */
+export const DEMO_CITY_SNAPSHOT = RICH_DEMO_CITY_SNAPSHOT;
 
 function fallbackPos(index: number): ScenePos {
   return { x: (index % 8) * 4, z: Math.floor(index / 8) * 4 };
@@ -164,7 +120,7 @@ function normalizeDistricts(
 export function buildCitySceneModel(snapshot: CitySnapshotInput): CitySceneModel {
   const cityId = snapshot.cityId ?? "cty_local";
   const occupied = snapshot.buildings.filter((b) => (b.lotStatus ?? "occupied") !== "empty");
-  const buildings: SceneBuilding[] = occupied.map((b, index) => {
+  let buildings: SceneBuilding[] = occupied.map((b, index) => {
     const loc = b.loc ?? 20;
     const tier = asArchetype(b.tier, loc);
     const kit = selectKit(b.id, tier, loc);
@@ -188,15 +144,32 @@ export function buildCitySceneModel(snapshot: CitySnapshotInput): CitySceneModel
       facade: facadeParamsFromKit(loc, palette.facade, palette.accent, kit.windowRhythm),
     };
   });
-  const districts = normalizeDistricts(snapshot, buildings);
+  const rawDistricts = normalizeDistricts(snapshot, buildings);
+  const denseDistricts = densifyDistrictBounds(rawDistricts, buildings, {
+    pad: 1.1,
+    minEdge: 6,
+    gapX: Math.max(2.4, (snapshot.grid?.roadWidth ?? 1.4) + 1.2),
+  });
+  const relocated = relocateBuildingsToDenseDistricts(buildings, rawDistricts, denseDistricts);
+  buildings = buildings.map((b, i) => {
+    const next = relocated[i];
+    if (!next) return b;
+    return { ...b, x: next.x, z: next.z };
+  });
+  const districts = denseDistricts;
+
   const lots: SceneLot[] = [];
   for (const district of snapshot.districts ?? []) {
     for (const lot of district.spareLots ?? []) {
+      const dest = districts.find((d) => d.id === district.id);
+      const src = rawDistricts.find((d) => d.id === district.id);
+      const dx = dest && src ? dest.x - src.x : 0;
+      const dz = dest && src ? dest.z - src.z : 0;
       lots.push({
-        x: lot.x,
-        z: lot.z,
+        x: lot.x + dx,
+        z: lot.z + dz,
         empty: false,
-        kind: lotScenery(cityId, { x: lot.x, z: lot.z }, false),
+        kind: lotScenery(cityId, { x: lot.x + dx, z: lot.z + dz }, false),
       });
     }
   }
@@ -209,7 +182,9 @@ export function buildCitySceneModel(snapshot: CitySnapshotInput): CitySceneModel
       kind: lotScenery(cityId, b.pos, true),
     });
   }
-  const roads = buildRoadGraph(districts, snapshot.grid?.roadWidth ?? 2);
+  const roadWidth = Math.min(1.6, snapshot.grid?.roadWidth ?? 1.4);
+  const roads = buildRoadGraph(districts, roadWidth);
+  const sidewalks = sidewalksForDistricts(districts, { curb: 0.5 });
   const traffic = seedTraffic(
     roads.edges.map((e) => e.id),
     buildings.length,
@@ -221,6 +196,7 @@ export function buildCitySceneModel(snapshot: CitySnapshotInput): CitySceneModel
     buildings,
     lots,
     roads,
+    sidewalks,
     water: outerWater(districts),
     traffic,
     massing: mergeDistrictMassing(

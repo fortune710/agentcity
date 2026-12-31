@@ -8,6 +8,7 @@ import {
   qualityFromQuery,
   type QualityTier,
 } from "./scene/webgl2/perfBudget";
+import { DEMO_CITY_SNAPSHOT } from "./scene/webgl2/sceneModel";
 import { createWsStore, type WsState } from "./state/wsStore";
 import { DemoMode } from "./ui/DemoMode";
 import { DiffDrawer } from "./ui/DiffDrawer";
@@ -111,13 +112,19 @@ export function App() {
     [benchmarkCount],
   );
 
-  const snapshot = benchmark ?? {
-    name: city.cityName,
-    cityId: city.cityId,
-    grid: city.grid,
-    districts: city.districts,
-    buildings: city.buildings,
-  };
+  // ?demo=1 uses the rich bundled Metropolis fixture so recordings show the
+  // look; live scanned cities continue to stream over the websocket.
+  const snapshot =
+    benchmark ??
+    (demo
+      ? DEMO_CITY_SNAPSHOT
+      : {
+          name: city.cityName,
+          cityId: city.cityId,
+          grid: city.grid,
+          districts: city.districts,
+          buildings: city.buildings,
+        });
 
   return (
     <main className={`app app-scene${demo ? " app-demo" : ""}`}>
