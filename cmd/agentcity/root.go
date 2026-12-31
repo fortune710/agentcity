@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"os"
 	"time"
@@ -103,15 +102,4 @@ func contextWithStart(ctx context.Context, start time.Time) context.Context {
 		ctx = context.Background()
 	}
 	return context.WithValue(ctx, startTimeKey{}, start)
-}
-
-func newStubCmd(name, short string, aliases ...string) *cobra.Command {
-	return &cobra.Command{
-		Use:     name,
-		Short:   short,
-		Aliases: aliases,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return fmt.Errorf("%s is not implemented yet (coming in a later Phase 1 PR)", name)
-		},
-	}
 }
