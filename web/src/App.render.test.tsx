@@ -104,7 +104,7 @@ describe("App city rendering", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 202 }));
     Object.defineProperty(navigator, "gpu", {
       configurable: true,
-      value: { requestAdapter: async () => ({}) },
+      value: { requestAdapter: () => Promise.resolve({}) },
     });
     vi.resetModules();
     const { App } = await import("./App");
