@@ -114,13 +114,21 @@ func newUpCmd(stdout io.Writer) *cobra.Command {
 				}
 			}
 
+			w, err := watcher.New(watcher.Options{Root: active, Debounce: 100 * time.Millisecond})
+			if err != nil {
+				return err
+			}
+			defer func() { _ = w.Close() }()
+
 			srv, err := localserver.Listen(localserver.Options{
 				Host:          host,
 				Port:          port,
 				Snapshot:      snap,
 				Root:          active,
+				CityID:        c.CityID,
 				Preferences:   localserver.DefaultPreferences(),
 				CitiesHandler: citiesHandler,
+				MoveHints:     w,
 			})
 			if err != nil {
 				return err
@@ -136,11 +144,6 @@ func newUpCmd(stdout io.Writer) *cobra.Command {
 				_ = openURL(url)
 			}
 
-			w, err := watcher.New(watcher.Options{Root: active, Debounce: 100 * time.Millisecond})
-			if err != nil {
-				return err
-			}
-			defer func() { _ = w.Close() }()
 			if err := w.Start(ctx); err != nil {
 				return err
 			}

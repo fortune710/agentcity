@@ -181,6 +181,7 @@ func TestCanonicalEventTypeConstants(t *testing.T) {
 	assert.Equal(t, "building.deleted", TypeBuildingDeleted)
 	assert.Equal(t, "building.test", TypeBuildingTest)
 	assert.Equal(t, "agent.intent", TypeAgentIntent)
+	assert.Equal(t, "agent.testing", TypeAgentTesting)
 	assert.Equal(t, "agent.edited", TypeAgentEdited)
 	assert.Equal(t, "agent.idle", TypeAgentIdle)
 	assert.Equal(t, "diff.request", TypeDiffRequest)

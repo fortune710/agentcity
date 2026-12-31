@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -90,6 +91,37 @@ func New(opts Options) (*Watcher, error) {
 // Events returns the normalized event stream.
 func (w *Watcher) Events() <-chan Event {
 	return w.events
+}
+
+// HintMove injects a move hint from agent hooks before the fsnotify pairing window.
+// from and to are repo-relative slash paths. The destination may not exist on disk yet,
+// so this bypasses the binary sniff used for filesystem events.
+func (w *Watcher) HintMove(from, to string) {
+	from = filepath.ToSlash(strings.TrimSpace(from))
+	to = filepath.ToSlash(strings.TrimSpace(to))
+	if from == "" || to == "" || from == to {
+		return
+	}
+	w.mu.Lock()
+	closed := w.closed
+	w.mu.Unlock()
+	if closed {
+		return
+	}
+	logging.L().Info("watcher.move_hint",
+		zap.String("event", "watcher.move_hint"),
+		zap.String("path", to),
+		zap.String("old_path", from),
+	)
+	ev := Event{Op: Moved, Path: to, OldPath: from}
+	if w.onStale != nil {
+		w.onStale(ev.Path, w.clock.Now())
+	}
+	select {
+	case w.events <- ev:
+	default:
+		w.events <- ev
+	}
 }
 
 // Start registers watches and begins the event loop.
