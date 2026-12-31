@@ -33,6 +33,32 @@
     try { localStorage.setItem('agentcity-os', os); } catch (err) {}
   }
 
+  // Insert <wbr> after single "/" (not "//"). Avoid regex look-behind (Safari <16.4 parse error).
+  function applySlashWrap(code) {
+    if (!code) return;
+    var text = code.textContent;
+    if (!text || text.indexOf('/') === -1) return;
+    var frag = document.createDocumentFragment();
+    var start = 0;
+    for (var i = 0; i < text.length; i++) {
+      if (text.charAt(i) !== '/') continue;
+      if (text.charAt(i + 1) === '/') continue;
+      frag.appendChild(document.createTextNode(text.slice(start, i + 1)));
+      frag.appendChild(document.createElement('wbr'));
+      start = i + 1;
+    }
+    if (start === 0) return;
+    if (start < text.length) frag.appendChild(document.createTextNode(text.slice(start)));
+    while (code.firstChild) code.removeChild(code.firstChild);
+    code.appendChild(frag);
+  }
+
+  function setCommandText(code, cmd) {
+    code.textContent = cmd;
+    code.classList.remove('swap');
+    applySlashWrap(code);
+  }
+
   // OS icons (simple monochrome glyphs drawn inline)
   var ICONS = {
     macos: 'url("data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22><path d=%22M16.4 12.7c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9s-1.8-.8-3-.8c-1.6 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7 2-1.1 2.8-2.2c.9-1.3 1.2-2.5 1.3-2.6-.1 0-2.5-1-2.5-3.9zM14.1 5.9c.6-.8 1.1-1.9 1-3-.9 0-2.1.6-2.7 1.4-.6.7-1.1 1.8-1 2.9 1 .1 2.1-.5 2.7-1.3z%22/></svg>")',
@@ -53,15 +79,14 @@
       if (code) {
         if (code.textContent === info.cmd) {
           code.classList.remove('swap');
+          applySlashWrap(code);
         } else if (reduceMotion.matches) {
-          code.textContent = info.cmd;
-          code.classList.remove('swap');
+          setCommandText(code, info.cmd);
         } else {
           code.classList.add('swap');
           setTimeout(function () {
             if (epoch !== cmdEpoch) return;
-            code.textContent = info.cmd;
-            code.classList.remove('swap');
+            setCommandText(code, info.cmd);
           }, 160);
         }
       }
@@ -101,11 +126,13 @@
   function closeMenu(focusBtn) {
     menu.hidden = true;
     btn.setAttribute('aria-expanded', 'false');
+    btn.removeAttribute('aria-activedescendant');
     if (focusBtn) btn.focus();
   }
   function highlight() {
     options.forEach(function (o, i) { o.classList.toggle('active', i === activeIdx); });
-    menu.setAttribute('aria-activedescendant', options[activeIdx].id);
+    // Combobox pattern: aria-activedescendant belongs on the focused control (#os-button).
+    btn.setAttribute('aria-activedescendant', options[activeIdx].id);
   }
   options.forEach(function (o, i) {
     o.id = 'os-opt-' + o.dataset.os;
@@ -216,27 +243,11 @@
     reveals.forEach(function (el, i) { el.style.transitionDelay = (Math.min(i % 4, 3) * 60) + 'ms'; io.observe(el); });
   }
 
-  // Let long commands wrap after a slash on narrow screens
-  document.querySelectorAll('.code code, .inline-code code').forEach(function (code) {
-    var walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
-    var nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-    nodes.forEach(function (n) {
-      if (n.nodeValue.indexOf('/') === -1) return;
-      var parts = n.nodeValue.split(/(?<=\/)(?!\/)/);
-      if (parts.length < 2) return;
-      var frag = document.createDocumentFragment();
-      parts.forEach(function (part, i) {
-        frag.appendChild(document.createTextNode(part));
-        if (i < parts.length - 1) frag.appendChild(document.createElement('wbr'));
-      });
-      n.parentNode.replaceChild(frag, n);
-    });
-  });
-
   // macOS is the default, as on the reference download page; a saved choice wins.
   // User selections (clicks and keyboard) persist inside applyOS when announceIt is true.
+  // applyOS → setCommandText also (re)applies slash <wbr> wrap hints after each OS swap.
   var saved = null;
   try { saved = localStorage.getItem('agentcity-os'); } catch (e) {}
   applyOS(OS[saved] ? saved : 'macos', false);
+  document.querySelectorAll('.code code, .inline-code code').forEach(applySlashWrap);
 })();
