@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "name": "agentcity",
+  "description": "AgentCity portable hooks — POST file activity to the local Miniature Metropolis server",
+  "hooks": {
+    "SessionStart": [
+      {
+        "command": "agentcity hook portable"
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "command": "agentcity hook portable"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "file.modify",
+        "command": "agentcity hook portable"
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "file.modify",
+        "command": "agentcity hook portable"
+      },
+      {
+        "matcher": "Bash|Shell|bash|shell",
+        "command": "agentcity hook portable"
+      }
+    ],
+    "Stop": [
+      {
+        "command": "agentcity hook portable"
+      }
+    ]
+  }
+}

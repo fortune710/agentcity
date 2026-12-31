@@ -65,10 +65,10 @@ func NewNormalizer(opts Options) *Normalizer {
 	return n
 }
 
-// DefaultNormalizer registers the stub adapter used by DEF-285 demos/tests.
+// DefaultNormalizer registers built-in adapters (stub + portable).
 func DefaultNormalizer(opts Options) *Normalizer {
-	adapters := append([]Adapter{StubAdapter{}}, opts.Adapters...)
-	opts.Adapters = adapters
+	builtins := []Adapter{StubAdapter{}, PortableAdapter{}}
+	opts.Adapters = append(builtins, opts.Adapters...)
 	return NewNormalizer(opts)
 }
 

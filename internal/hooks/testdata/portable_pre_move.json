@@ -1,0 +1,11 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "sess_portable_4",
+  "cwd": "/city",
+  "tool_name": "file.modify",
+  "tool_input": {
+    "operation": "move",
+    "from_path": "a/old.go",
+    "to_path": "b/new.go"
+  }
+}

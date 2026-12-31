@@ -110,15 +110,3 @@ func printTelemetryStatus(cmd *cobra.Command, stdout io.Writer) error {
 	_, err = fmt.Fprintf(stdout, "host: %s\n", cfg.Telemetry.Host)
 	return err
 }
-
-func newHookCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:           "hook",
-		Short:         "Forward agent hook payloads to the local server",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return nil
-		},
-	}
-}
