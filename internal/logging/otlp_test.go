@@ -100,6 +100,39 @@ func TestOTLPNoopWithoutToken(t *testing.T) {
 	assert.Equal(t, int32(0), hits.Load())
 }
 
+func TestOTLPHonorsConfiguredLevel(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	inst, err := logging.New(logging.Options{
+		Level:         "error",
+		LogDir:        t.TempDir(),
+		ShipToPostHog: true,
+		PostHogToken:  fakeProjectToken(),
+		PostHogHost:   srv.URL,
+	})
+	require.NoError(t, err)
+	inst.Logger.Info("should not ship")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, inst.Shutdown(ctx))
+	assert.Equal(t, int32(0), hits.Load())
+}
+
+func TestOTLPRejectsNonHTTPSRemoteHost(t *testing.T) {
+	_, err := logging.New(logging.Options{
+		LogDir:        t.TempDir(),
+		ShipToPostHog: true,
+		PostHogToken:  fakeProjectToken(),
+		PostHogHost:   "http://example.com",
+	})
+	require.Error(t, err)
+}
+
 func TestOTLPRejectsPersonalAPIKey(t *testing.T) {
 	_, err := logging.New(logging.Options{
 		Level:         "info",
@@ -152,6 +185,7 @@ func TestOTLPRedactsSecretsInShippedPayload(t *testing.T) {
 
 func TestEmbeddedTokenUsedWhenEnvUnset(t *testing.T) {
 	t.Setenv("AGENTCITY_POSTHOG_TOKEN", "")
+	t.Setenv("AGENTCITY_POSTHOG_HOST", "")
 	logging.SetEmbeddedPostHogTokenForTest(fakeProjectToken())
 	t.Cleanup(func() { logging.SetEmbeddedPostHogTokenForTest("") })
 	token, host := logging.ResolvePostHogConfig("", "")

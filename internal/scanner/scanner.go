@@ -72,7 +72,6 @@ func Scan(root string) ([]File, error) {
 
 	files, err := hashParallel(abs, filtered)
 	if err != nil {
-		logging.L().Error("scanner.failed", zap.String("event", "scanner.failed"), zap.Error(err))
 		return nil, err
 	}
 	logging.L().Info("scanner.completed",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,9 +36,20 @@ func TestInitReturnsErrorOnBadToken(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestNewIgnoresInvalidTokenWhenShippingDisabled(t *testing.T) {
+	inst, err := logging.New(logging.Options{
+		LogDir:        t.TempDir(),
+		ShipToPostHog: false,
+		PostHogToken:  "phx" + "_personal_should_ignore",
+	})
+	require.NoError(t, err)
+	require.NoError(t, inst.Shutdown(context.Background()))
+}
+
 func TestNewUsesDefaultLogDirAndRejectsFileAsDir(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	inst, err := logging.New(logging.Options{Level: "warn", CLIVersion: ""})
 	require.NoError(t, err)
 	inst.Logger.Warn("default-dir")
@@ -73,9 +85,21 @@ func TestInspectMissingLogAndDefaultDir(t *testing.T) {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	health, err = logging.InspectLogFile("")
 	require.NoError(t, err)
 	assert.False(t, health.Exists)
+}
+
+func TestInspectIgnoresInfoLinesAndReadsLargeRecords(t *testing.T) {
+	dir := t.TempDir()
+	large := `{"level":"info","msg":"` + strings.Repeat("x", 70*1024) + `"}` + "\n"
+	body := large + `{"level":"info","msg":"no errors"}` + "\n" + `{"level":"error","msg":"later failure"}` + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "agentcity.log"), []byte(body), 0o600))
+	health, err := logging.InspectLogFile(dir)
+	require.NoError(t, err)
+	require.Len(t, health.LastErrors, 1)
+	assert.Contains(t, health.LastErrors[0], "later failure")
 }
 
 func TestInspectKeepsLastFiveErrors(t *testing.T) {

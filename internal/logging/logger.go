@@ -3,6 +3,7 @@ package logging
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -62,8 +63,10 @@ func LogFilePath(dir string) string {
 // New builds a JSON Zap logger with platform fields, redaction, optional sampling, file sink, and OTLP.
 func New(opts Options) (*Instance, error) {
 	token, host := ResolvePostHogConfig(opts.PostHogToken, opts.PostHogHost)
-	if err := validateProjectToken(token); err != nil {
-		return nil, err
+	if opts.ShipToPostHog {
+		if err := validateProjectToken(token); err != nil {
+			return nil, err
+		}
 	}
 	if opts.LogDir == "" {
 		dir, err := DefaultLogDir()
@@ -101,7 +104,7 @@ func New(opts Options) (*Instance, error) {
 			_ = file.Close()
 			return nil, err
 		}
-		cores = append(cores, otlpCore)
+		cores = append(cores, levelCore{Core: otlpCore, min: level})
 		inst.shutdown = append(inst.shutdown, shutdown)
 	}
 
@@ -130,7 +133,19 @@ func Init(opts Options) (*Instance, error) {
 		return nil, err
 	}
 	SetDefault(inst.Logger)
+	defaultMu.Lock()
+	defaultInst = inst
+	defaultMu.Unlock()
 	return inst, nil
+}
+
+// ShutdownDefault flushes the process logger installed by Init.
+func ShutdownDefault(ctx context.Context) error {
+	defaultMu.Lock()
+	inst := defaultInst
+	defaultInst = nil
+	defaultMu.Unlock()
+	return inst.Shutdown(ctx)
 }
 
 // Shutdown flushes sinks and the OTLP provider.
@@ -181,16 +196,28 @@ func InspectLogFile(dir string) (LogHealth, error) {
 	}
 	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
 		line := sc.Text()
-		if strings.Contains(line, `"level":"error"`) || strings.Contains(strings.ToLower(line), "error") {
-			h.LastErrors = append(h.LastErrors, line)
-			if len(h.LastErrors) > 5 {
-				h.LastErrors = h.LastErrors[len(h.LastErrors)-5:]
-			}
+		if logRecordLevel(line) != "error" {
+			continue
+		}
+		h.LastErrors = append(h.LastErrors, line)
+		if len(h.LastErrors) > 5 {
+			h.LastErrors = h.LastErrors[len(h.LastErrors)-5:]
 		}
 	}
 	return h, sc.Err()
+}
+
+func logRecordLevel(line string) string {
+	var rec struct {
+		Level string `json:"level"`
+	}
+	if err := json.Unmarshal([]byte(line), &rec); err != nil {
+		return ""
+	}
+	return strings.ToLower(rec.Level)
 }
 
 func platformFields(opts Options) []zap.Field {

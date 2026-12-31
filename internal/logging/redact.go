@@ -1,6 +1,7 @@
 package logging
 
 import (
+	"fmt"
 	"os"
 	"regexp"
 	"strings"
@@ -11,8 +12,8 @@ import (
 
 var (
 	bearerRE  = regexp.MustCompile(`(?i)(bearer\s+)\S+`)
-	tokenRE   = regexp.MustCompile(`\b(?:phc|gho|ghp)_[A-Za-z0-9._\-]+`)
-	sessionRE = regexp.MustCompile(`(?i)(session_token=)\S+`)
+	tokenRE   = regexp.MustCompile(`\b(?:phc|phx|gho|ghp)_[A-Za-z0-9._\-]+`)
+	sessionRE = regexp.MustCompile(`(?i)(session_token"?\s*[:=]\s*"?)([^"\s&,}]+)`)
 )
 
 var blockedKeys = map[string]struct{}{
@@ -44,12 +45,68 @@ func RedactFields(fields []zap.Field) []zap.Field {
 		if _, blocked := blockedKeys[f.Key]; blocked {
 			continue
 		}
-		if f.Type == zapcore.StringType {
-			f.String = RedactString(f.String)
-		}
-		out = append(out, f)
+		out = append(out, redactField(f))
 	}
 	return out
+}
+
+func redactField(f zap.Field) zap.Field {
+	switch f.Type {
+	case zapcore.StringType:
+		f.String = RedactString(f.String)
+		return f
+	case zapcore.ByteStringType, zapcore.BinaryType:
+		if b, ok := f.Interface.([]byte); ok {
+			return zap.ByteString(f.Key, []byte(RedactString(string(b))))
+		}
+		return f
+	case zapcore.ErrorType:
+		if err, ok := f.Interface.(error); ok && err != nil {
+			return zap.String(f.Key, RedactString(err.Error()))
+		}
+		return f
+	case zapcore.StringerType:
+		if s, ok := f.Interface.(fmt.Stringer); ok && s != nil {
+			return zap.String(f.Key, RedactString(s.String()))
+		}
+		return f
+	case zapcore.ReflectType, zapcore.ObjectMarshalerType, zapcore.ArrayMarshalerType, zapcore.InlineMarshalerType:
+		return zap.Any(f.Key, redactAny(f.Interface))
+	default:
+		return f
+	}
+}
+
+func redactAny(v any) any {
+	switch x := v.(type) {
+	case nil:
+		return nil
+	case string:
+		return RedactString(x)
+	case []byte:
+		return []byte(RedactString(string(x)))
+	case error:
+		return RedactString(x.Error())
+	case fmt.Stringer:
+		return RedactString(x.String())
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, val := range x {
+			if _, blocked := blockedKeys[k]; blocked {
+				continue
+			}
+			out[k] = redactAny(val)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, val := range x {
+			out[i] = redactAny(val)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 type redactCore struct{ zapcore.Core }

@@ -27,7 +27,7 @@ builds:
       - -X main.version={{.Version}}
       - -X main.commit={{.Commit}}
       - -X main.date={{.Date}}
-      - -X github.com/fortune710/agentcity/internal/logging.embeddedPostHogToken={{.Env.POSTHOG_PROJECT_TOKEN}}
+      - -X github.com/fortune710/agentcity/internal/logging.embeddedPostHogToken={{ envOrDefault "POSTHOG_PROJECT_TOKEN" "" }}
 
 archives:
   - id: default

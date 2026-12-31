@@ -3,6 +3,7 @@ package localserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net"
@@ -140,12 +141,10 @@ func (s *Server) Close() error {
 }
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
-	origin := r.Header.Get("Origin")
-	port := strconv.Itoa(s.port)
-	if origin != "" && origin != "http://127.0.0.1:"+port && origin != "http://localhost:"+port {
-		http.Error(w, "forbidden origin", http.StatusForbidden)
+	if s.rejectForeignOrigin(w, r) {
 		return
 	}
+	port := strconv.Itoa(s.port)
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		OriginPatterns: []string{"127.0.0.1:" + port, "localhost:" + port},
 	})
@@ -170,13 +169,52 @@ func withRequestID(next http.Handler) http.Handler {
 	})
 }
 
+const clientLogBodyLimit = 64 << 10
+
+var reservedClientLogKeys = map[string]struct{}{
+	"event":        {},
+	"file_content": {},
+	"source":       {},
+	"request_id":   {},
+	"cli_version":  {},
+	"level":        {},
+	"ts":           {},
+	"msg":          {},
+	"trace_id":     {},
+	"span_id":      {},
+	"os":           {},
+	"os_version":   {},
+	"arch":         {},
+	"go_version":   {},
+	"user_id":      {},
+}
+
+func (s *Server) rejectForeignOrigin(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	port := strconv.Itoa(s.port)
+	if origin != "" && origin != "http://127.0.0.1:"+port && origin != "http://localhost:"+port {
+		http.Error(w, "forbidden origin", http.StatusForbidden)
+		return true
+	}
+	return false
+}
+
 func (s *Server) handleClientLogs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if s.rejectForeignOrigin(w, r) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, clientLogBodyLimit)
 	var payload map[string]any
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
 	}
@@ -187,7 +225,7 @@ func (s *Server) handleClientLogs(w http.ResponseWriter, r *http.Request) {
 	fields := make([]zap.Field, 0, len(payload)+1)
 	fields = append(fields, zap.String("event", event))
 	for k, v := range payload {
-		if k == "event" || k == "file_content" || k == "source" {
+		if _, reserved := reservedClientLogKeys[k]; reserved {
 			continue
 		}
 		fields = append(fields, zap.Any(k, v))

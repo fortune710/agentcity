@@ -42,6 +42,46 @@ func ResolvePostHogConfig(token, host string) (string, string) {
 	return token, host
 }
 
+func postHogLogsURL(host string) (string, error) {
+	host = strings.TrimRight(strings.TrimSpace(host), "/")
+	if host == "" {
+		host = defaultPostHogHost
+	}
+	u, err := url.Parse(host)
+	if err != nil {
+		return "", fmt.Errorf("parse posthog host: %w", err)
+	}
+	if u.Scheme == "" {
+		host = "https://" + strings.TrimPrefix(host, "//")
+		u, err = url.Parse(host)
+		if err != nil {
+			return "", fmt.Errorf("parse posthog host: %w", err)
+		}
+	}
+	if u.Host == "" {
+		return "", fmt.Errorf("parse posthog host: missing host")
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if !isLoopbackHost(u.Hostname()) {
+			return "", fmt.Errorf("AGENTCITY_POSTHOG_HOST must use https")
+		}
+	default:
+		return "", fmt.Errorf("AGENTCITY_POSTHOG_HOST must use https")
+	}
+	return strings.TrimRight(host, "/") + postHogLogsPath, nil
+}
+
+func isLoopbackHost(host string) bool {
+	switch strings.ToLower(host) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	default:
+		return false
+	}
+}
+
 func validateProjectToken(token string) error {
 	if token == "" {
 		return nil
@@ -56,21 +96,13 @@ func validateProjectToken(token string) error {
 }
 
 func startOTLP(ctx context.Context, token, host string) (zapcore.Core, func(context.Context) error, error) {
-	u, err := url.Parse(host)
+	endpointURL, err := postHogLogsURL(host)
 	if err != nil {
-		return nil, nil, fmt.Errorf("parse posthog host: %w", err)
-	}
-	endpoint := u.Host
-	if endpoint == "" {
-		endpoint = strings.TrimPrefix(strings.TrimPrefix(host, "https://"), "http://")
+		return nil, nil, err
 	}
 	opts := []otlploghttp.Option{
-		otlploghttp.WithEndpoint(endpoint),
-		otlploghttp.WithURLPath(postHogLogsPath),
+		otlploghttp.WithEndpointURL(endpointURL),
 		otlploghttp.WithHeaders(map[string]string{"Authorization": "Bearer " + token}),
-	}
-	if u.Scheme != "https" {
-		opts = append(opts, otlploghttp.WithInsecure())
 	}
 	exp, err := otlploghttp.New(ctx, opts...)
 	if err != nil {

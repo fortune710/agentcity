@@ -37,8 +37,11 @@ func TestCLILogsCommandCompleted(t *testing.T) {
 }
 
 func TestDoctorInspectsRotatingLog(t *testing.T) {
+	logging.ResetDefaultForTest()
+	t.Cleanup(logging.ResetDefaultForTest)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	logDir := filepath.Join(home, ".config", "agentcity", "logs")
 	require.NoError(t, os.MkdirAll(logDir, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(logDir, "agentcity.log"), []byte(`{"level":"error","msg":"previous failure"}`+"\n"), 0o600))
@@ -51,4 +54,21 @@ func TestDoctorInspectsRotatingLog(t *testing.T) {
 	out := stdout.String()
 	assert.Contains(t, out, "agentcity.log")
 	assert.Contains(t, out, "previous failure")
+}
+
+func TestCLIContinuesWhenLogDirUnavailable(t *testing.T) {
+	logging.ResetDefaultForTest()
+	t.Cleanup(logging.ResetDefaultForTest)
+	home := t.TempDir()
+	blocker := filepath.Join(home, ".config")
+	require.NoError(t, os.WriteFile(blocker, []byte("not-a-dir"), 0o600))
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	stdout := &bytes.Buffer{}
+	stderr := &bytes.Buffer{}
+	cmd := NewRootCmd(stdout, stderr)
+	cmd.SetArgs([]string{"version"})
+	require.NoError(t, cmd.Execute())
+	assert.Contains(t, stderr.String(), "logging init failed")
 }

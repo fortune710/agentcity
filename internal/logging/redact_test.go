@@ -2,6 +2,8 @@ package logging_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,6 +18,7 @@ import (
 func TestRedactStringScrubsSecretsAndHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
 	cases := []struct {
 		name string
@@ -27,6 +30,8 @@ func TestRedactStringScrubsSecretsAndHome(t *testing.T) {
 		{name: "gho", in: "gho_githuboauth", want: "[REDACTED]"},
 		{name: "ghp", in: "pat ghp_personal", want: "pat [REDACTED]"},
 		{name: "session", in: "session_token=supersecret", want: "session_token=[REDACTED]"},
+		{name: "session-json", in: `{"session_token":"jsonsecret"}`, want: `{"session_token":"[REDACTED]"}`},
+		{name: "phx", in: "token=phx_personal", want: "token=[REDACTED]"},
 		{name: "home", in: filepath.Join(home, "proj", "main.go"), want: filepath.Join("~", "proj", "main.go")},
 	}
 	for _, tc := range cases {
@@ -58,6 +63,7 @@ func TestRedactFieldsDropsFileContentAndSource(t *testing.T) {
 func TestSecretsNeverReachRotatingFile(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	dir := t.TempDir()
 	inst, err := logging.New(logging.Options{Level: "info", LogDir: dir})
 	require.NoError(t, err)
@@ -79,4 +85,33 @@ func TestSecretsNeverReachRotatingFile(t *testing.T) {
 	assert.NotContains(t, text, "should-not-appear")
 	assert.NotContains(t, text, home)
 	assert.Contains(t, text, "[REDACTED]")
+}
+
+func TestRedactFieldsScrubsNonStringValues(t *testing.T) {
+	fields := logging.RedactFields([]zap.Field{
+		zap.Error(fmt.Errorf("token %s", "phc"+"_from_error")),
+		zap.Any("payload", map[string]any{
+			"note":         "phc" + "_from_map",
+			"file_content": "package leak",
+			"nested":       []any{"ghp" + "_from_slice"},
+		}),
+		zap.ByteString("raw", []byte("gho"+"_from_bytes")),
+	})
+	got := map[string]string{}
+	for _, f := range fields {
+		got[f.Key] = f.String
+		if f.Interface != nil {
+			got[f.Key] = got[f.Key] + stringify(f.Interface)
+		}
+	}
+	assert.NotContains(t, got["error"], "phc"+"_from_error")
+	assert.Contains(t, got["error"], "[REDACTED]")
+	assert.NotContains(t, stringify(fields[1].Interface), "phc"+"_from_map")
+	assert.NotContains(t, stringify(fields[1].Interface), "package leak")
+	assert.NotContains(t, stringify(fields[1].Interface), "ghp"+"_from_slice")
+}
+
+func stringify(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
 }

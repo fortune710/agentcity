@@ -22,6 +22,7 @@ var (
 	defaultMu     sync.RWMutex
 	defaultLogger = zap.NewNop()
 	defaultSet    bool
+	defaultInst   *Instance
 )
 
 // L returns the process-wide logger.
@@ -47,6 +48,15 @@ func HasDefault() bool {
 	defaultMu.RLock()
 	defer defaultMu.RUnlock()
 	return defaultSet
+}
+
+// ResetDefaultForTest restores the process logger to its unset state.
+func ResetDefaultForTest() {
+	defaultMu.Lock()
+	defaultLogger = zap.NewNop()
+	defaultSet = false
+	defaultInst = nil
+	defaultMu.Unlock()
 }
 
 // IntoContext stores logger on ctx.

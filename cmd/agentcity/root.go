@@ -31,7 +31,8 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 					ShipToPostHog: os.Getenv("AGENTCITY_TELEMETRY") == "on",
 				})
 				if err != nil {
-					return err
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "logging init failed: %v\n", err)
+					logging.SetDefault(zap.NewNop())
 				}
 			}
 			ctx := logging.IntoContext(cmd.Context(), logging.L())
