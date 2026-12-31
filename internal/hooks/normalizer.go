@@ -119,7 +119,7 @@ func (n *Normalizer) Normalize(agent string, raw json.RawMessage) ([]NormalizedE
 	}
 	hints, err := adapter.Decode(raw)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrMalformedPayload, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrMalformedPayload, err)
 	}
 
 	out := make([]NormalizedEvent, 0, len(hints))
