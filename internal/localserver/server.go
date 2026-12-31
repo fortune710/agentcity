@@ -3,6 +3,7 @@ package localserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net"
@@ -12,7 +13,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"go.uber.org/zap"
 
+	"github.com/fortune710/agentcity/internal/logging"
 	"github.com/fortune710/agentcity/internal/protocol"
 )
 
@@ -82,10 +85,16 @@ func Listen(opts Options) (*Server, error) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte("[]"))
 	})
+	mux.HandleFunc("/api/client-logs", s.handleClientLogs)
 	mux.HandleFunc("/ws", s.handleWS)
 	mux.Handle("/", spaHandler())
-	s.http = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	s.http = &http.Server{Handler: withRequestID(mux), ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = s.http.Serve(ln) }()
+	logging.L().Info("localserver.started",
+		zap.String("event", "localserver.started"),
+		zap.String("addr", s.Addr()),
+		zap.Int("port", port),
+	)
 	return s, nil
 }
 
@@ -132,19 +141,97 @@ func (s *Server) Close() error {
 }
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
-	origin := r.Header.Get("Origin")
-	port := strconv.Itoa(s.port)
-	if origin != "" && origin != "http://127.0.0.1:"+port && origin != "http://localhost:"+port {
-		http.Error(w, "forbidden origin", http.StatusForbidden)
+	if s.rejectForeignOrigin(w, r) {
 		return
 	}
+	port := strconv.Itoa(s.port)
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		OriginPatterns: []string{"127.0.0.1:" + port, "localhost:" + port},
 	})
 	if err != nil {
 		return
 	}
+	logging.FromContext(r.Context()).Info("localserver.ws_connected",
+		zap.String("event", "localserver.ws_connected"),
+	)
 	s.hub.serveWS(r.Context(), conn)
+}
+
+func withRequestID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.Header.Get("X-Request-ID")
+		if id == "" {
+			id = fmt.Sprintf("%d", time.Now().UnixNano())
+		}
+		w.Header().Set("X-Request-ID", id)
+		ctx := logging.WithRequestID(r.Context(), id)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+const clientLogBodyLimit = 64 << 10
+
+var reservedClientLogKeys = map[string]struct{}{
+	"event":        {},
+	"file_content": {},
+	"source":       {},
+	"request_id":   {},
+	"cli_version":  {},
+	"level":        {},
+	"ts":           {},
+	"msg":          {},
+	"trace_id":     {},
+	"span_id":      {},
+	"os":           {},
+	"os_version":   {},
+	"arch":         {},
+	"go_version":   {},
+	"user_id":      {},
+}
+
+func (s *Server) rejectForeignOrigin(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	port := strconv.Itoa(s.port)
+	if origin != "" && origin != "http://127.0.0.1:"+port && origin != "http://localhost:"+port {
+		http.Error(w, "forbidden origin", http.StatusForbidden)
+		return true
+	}
+	return false
+}
+
+func (s *Server) handleClientLogs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.rejectForeignOrigin(w, r) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, clientLogBodyLimit)
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	event, _ := payload["event"].(string)
+	if event == "" {
+		event = "client.log"
+	}
+	fields := make([]zap.Field, 0, len(payload)+1)
+	fields = append(fields, zap.String("event", event))
+	for k, v := range payload {
+		if _, reserved := reservedClientLogKeys[k]; reserved {
+			continue
+		}
+		fields = append(fields, zap.Any(k, v))
+	}
+	logging.FromContext(r.Context()).Info(event, fields...)
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func spaHandler() http.Handler {

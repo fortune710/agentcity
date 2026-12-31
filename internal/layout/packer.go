@@ -5,7 +5,10 @@ import (
 	"sort"
 	"strings"
 
+	"go.uber.org/zap"
+
 	"github.com/fortune710/agentcity/internal/city"
+	"github.com/fortune710/agentcity/internal/logging"
 	"github.com/fortune710/agentcity/internal/metrics"
 )
 
@@ -272,6 +275,11 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 
 	out.Buildings = resultBuildings
 	storeMemory(out, mem)
+	logging.L().Info("layout.built",
+		zap.String("event", "layout.built"),
+		zap.String("city_id", out.CityID),
+		zap.Int("building_count", len(out.Buildings)),
+	)
 	return out, nil
 }
 

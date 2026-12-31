@@ -7,6 +7,7 @@ WEB_DIR ?= web
 
 build-web:
 	cd $(WEB_DIR) && $(NPM) ci && $(NPM) run build
+	@rm -rf internal/localserver/webdist
 	@mkdir -p internal/localserver/webdist
 	@rm -rf internal/localserver/webdist/assets
 	@cp -R $(WEB_DIR)/dist/. internal/localserver/webdist/
@@ -14,7 +15,7 @@ build-web:
 	@touch internal/localserver/webdist/.gitkeep
 
 build: build-web
-	CGO_ENABLED=0 $(GO) build -ldflags "-s -w -X main.version=dev -X main.commit=none -X main.date=unknown" -o $(BINARY) ./cmd/agentcity
+	CGO_ENABLED=0 $(GO) build -ldflags "-s -w -X main.version=dev -X main.commit=none -X main.date=unknown -X github.com/fortune710/agentcity/internal/logging.embeddedPostHogToken=$(POSTHOG_PROJECT_TOKEN)" -o $(BINARY) ./cmd/agentcity
 	@size=$$(wc -c < $(BINARY)); \
 	if [ "$$size" -gt 26214400 ]; then \
 		echo "binary exceeds 25MB ($$size bytes)"; exit 1; \

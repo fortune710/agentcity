@@ -7,6 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"go.uber.org/zap"
+
+	"github.com/fortune710/agentcity/internal/logging"
 )
 
 // LoadBuildingIndex reads rename-stable IDs from .agentcity/city.json.
@@ -65,6 +69,10 @@ func IngestReports(cityRoot, reportDir string, runAt time.Time, coverage Coverag
 	if err := SaveState(cityRoot, st); err != nil {
 		return nil, nil, err
 	}
+	logging.L().Info("tests.report_ingested",
+		zap.String("event", "tests.report_ingested"),
+		zap.Int("transitions", len(transitions)),
+	)
 	return st, transitions, nil
 }
 

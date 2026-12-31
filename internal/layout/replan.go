@@ -1,7 +1,10 @@
 package layout
 
 import (
+	"go.uber.org/zap"
+
 	"github.com/fortune710/agentcity/internal/city"
+	"github.com/fortune710/agentcity/internal/logging"
 )
 
 // ReplanOptions controls compaction behavior.
@@ -21,6 +24,11 @@ func Replan(c *city.City, opts ReplanOptions) (*city.City, error) {
 	out.Districts = append([]city.District(nil), c.Districts...)
 
 	if opts.DryRun || !opts.Compact {
+		logging.L().Info("layout.replanned",
+			zap.String("event", "layout.replanned"),
+			zap.String("city_id", out.CityID),
+			zap.Int("building_count", len(out.Buildings)),
+		)
 		return &out, nil
 	}
 
@@ -40,5 +48,10 @@ func Replan(c *city.City, opts ReplanOptions) (*city.City, error) {
 		kept = append(kept, b)
 	}
 	out.Buildings = kept
+	logging.L().Info("layout.replanned",
+		zap.String("event", "layout.replanned"),
+		zap.String("city_id", out.CityID),
+		zap.Int("building_count", len(out.Buildings)),
+	)
 	return &out, nil
 }

@@ -1,7 +1,5 @@
 package main
 
-// Tip branch CI: keep Actions green after stack propagations.
-
 import (
 	"fmt"
 	"io"
@@ -16,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/fortune710/agentcity/internal/config"
+	"github.com/fortune710/agentcity/internal/logging"
 )
 
 func newDoctorCmd(stdout io.Writer) *cobra.Command {
@@ -108,6 +107,24 @@ func newDoctorCmd(stdout io.Writer) *cobra.Command {
 							}
 						}
 					}
+				}
+			}
+
+			health, err := logging.InspectLogFile("")
+			if err != nil {
+				printCheck("warn", "logs", err.Error())
+			} else if !health.Exists {
+				printCheck("info", "logs", "missing (no rotating log yet)")
+			} else {
+				detail := fmt.Sprintf("%s (%d bytes)", health.Path, health.SizeBytes)
+				if len(health.LastErrors) > 0 {
+					detail = fmt.Sprintf("%s; last_errors=%d", detail, len(health.LastErrors))
+					printCheck("warn", "logs", detail)
+					for _, line := range health.LastErrors {
+						_, _ = fmt.Fprintf(stdout, "  %s\n", line)
+					}
+				} else {
+					printCheck("ok", "logs", detail)
 				}
 			}
 

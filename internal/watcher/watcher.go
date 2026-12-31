@@ -11,6 +11,9 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"go.uber.org/zap"
+
+	"github.com/fortune710/agentcity/internal/logging"
 	"github.com/fortune710/agentcity/internal/scanner"
 )
 
@@ -323,6 +326,18 @@ func (w *Watcher) dispatch(ev Event) {
 		if w.onStale != nil {
 			w.onStale(ev.Path, w.clock.Now())
 		}
+	}
+	logging.L().Info("watcher.event_processed",
+		zap.String("event", "watcher.event_processed"),
+		zap.String("op", ev.Op.String()),
+		zap.String("path", ev.Path),
+	)
+	if ev.Op == Moved {
+		logging.L().Info("watcher.move_paired",
+			zap.String("event", "watcher.move_paired"),
+			zap.String("path", ev.To()),
+			zap.String("old_path", ev.From()),
+		)
 	}
 	select {
 	case w.events <- ev:
