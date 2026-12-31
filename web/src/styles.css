@@ -71,6 +71,12 @@ body,
   font-weight: 600;
 }
 
+.renderer-badge {
+  letter-spacing: 0.04em;
+  text-transform: none;
+  opacity: 0.9;
+}
+
 .diff-drawer {
   position: absolute;
   top: 0;

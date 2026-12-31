@@ -22,7 +22,7 @@ export function isRendererBackend(value: string | null): value is RendererBacken
   return value === "webgpu" || value === "webgl2";
 }
 
-/** Minimal query override so DEF-280 can demo `?renderer=webgl2`. Full detect is DEF-281. */
+/** Query override helper. Full WebGPU probe + fallback lives in `detect.ts`. */
 export function rendererFromQuery(search: string): RendererBackend {
   const value = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get(
     "renderer",
