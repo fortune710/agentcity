@@ -8,7 +8,9 @@ WEB_DIR ?= web
 build-web:
 	cd $(WEB_DIR) && $(NPM) ci && $(NPM) run build
 	@mkdir -p internal/localserver/webdist
+	@rm -rf internal/localserver/webdist/assets
 	@cp -R $(WEB_DIR)/dist/. internal/localserver/webdist/
+	@find internal/localserver/webdist -name '*.map' -delete
 	@touch internal/localserver/webdist/.gitkeep
 
 build: build-web

@@ -11,10 +11,11 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/fortune710/agentcity/internal/city"
-	"github.com/fortune710/agentcity/internal/protocol"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/fortune710/agentcity/internal/city"
+	"github.com/fortune710/agentcity/internal/protocol"
 )
 
 type syncBuffer struct {
@@ -54,14 +55,17 @@ func TestUpServesHealthAndSnapshot(t *testing.T) {
 	}()
 
 	url := waitForUpURL(t, stdout, 8*time.Second)
-	resp, err := http.Get(url + "/healthz") //nolint:gosec
+	healthResp, err := http.Get(url + "/healthz") //nolint:gosec
 	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	defer func() { _ = healthResp.Body.Close() }()
+	assert.Equal(t, http.StatusOK, healthResp.StatusCode)
 
 	wsURL := "ws" + url[len("http"):] + "/ws"
-	conn, _, err := websocket.Dial(ctx, wsURL, nil)
+	conn, wsHTTP, err := websocket.Dial(ctx, wsURL, nil)
 	require.NoError(t, err)
+	if wsHTTP != nil && wsHTTP.Body != nil {
+		_ = wsHTTP.Body.Close()
+	}
 	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
 
 	_, data, err := conn.Read(ctx)

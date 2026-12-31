@@ -13,8 +13,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/fortune710/agentcity/internal/config"
 	"github.com/spf13/cobra"
+
+	"github.com/fortune710/agentcity/internal/config"
 )
 
 func newDoctorCmd(stdout io.Writer) *cobra.Command {

@@ -8,10 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/fortune710/agentcity/internal/city"
 	"github.com/fortune710/agentcity/internal/config"
 	"github.com/fortune710/agentcity/internal/gitutil"
-	"github.com/spf13/cobra"
 )
 
 type scanResult struct {
