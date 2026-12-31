@@ -92,6 +92,32 @@ jobs:
       - name: Run Playwright e2e
         run: npm run test:e2e
 
+  e2e-playwright-webgl2:
+    name: e2e-playwright-webgl2
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run Playwright WebGL2 fallback e2e
+        env:
+          PLAYWRIGHT_WEBGL2: "1"
+          AGENTCITY_TELEMETRY: "off"
+        run: npm run test:e2e -- --project=webgl2
+
   build-and-goreleaser-snapshot:
     name: build-and-goreleaser-snapshot
     runs-on: ubuntu-latest
