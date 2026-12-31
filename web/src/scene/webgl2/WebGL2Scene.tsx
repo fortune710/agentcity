@@ -52,6 +52,8 @@ import {
 } from "./perfBudget";
 import {
   cityExtent,
+  cityViewFromCamera,
+  fillBuildingMatrices,
   fillKitPartMatrices,
   fillLotMatrices,
   fillMassingMatrices,
@@ -64,6 +66,9 @@ import { readPerfDrawCalls } from "./sceneDrawCalls";
 import { resolveVisualTests, type BuildingTestState } from "./visualTests";
 
 export type { BuildingTestState };
+
+/** Above this count, collapse to one box InstancedMesh (benchmark / huge repos). */
+const KIT_INSTANCE_LIMIT = 180;
 
 export interface WebGL2SceneProps {
   snapshot: CitySnapshotInput;
@@ -331,7 +336,7 @@ function Buildings({
   model,
   tests,
   onPick,
-  keepAll: _keepAll,
+  keepAll,
   onVisible,
 }: {
   model: ReturnType<typeof buildCitySceneModel>;
@@ -340,21 +345,98 @@ function Buildings({
   keepAll: boolean;
   onVisible: (count: number) => void;
 }) {
-  const groups = useMemo(() => groupPartsByKind(model.buildings), [model.buildings]);
+  const useKit = model.buildings.length <= KIT_INSTANCE_LIMIT;
+  const groups = useMemo(
+    () => (useKit ? groupPartsByKind(model.buildings) : null),
+    [model.buildings, useKit],
+  );
+  const meshRef = useRef<InstancedMesh>(null);
+  const material = useMemo(() => createFacadeMaterial(), []);
+  const geometry = useMemo(() => new BoxGeometry(1, 1, 1), []);
+  const ids = useMemo(() => model.buildings.map((b) => b.id), [model.buildings]);
+  const camera = useThree((s) => s.camera);
+  const filledBuildings = useRef<SceneBuilding[] | null>(null);
+  const filledCamera = useRef({ x: Number.NaN, z: Number.NaN });
+  const filledOnce = useRef(false);
 
   useLayoutEffect(() => {
-    onVisible(model.buildings.length);
-  }, [model.buildings.length, onVisible]);
+    if (useKit) {
+      onVisible(model.buildings.length);
+      return;
+    }
+    const mesh = meshRef.current;
+    if (!mesh || typeof mesh.setMatrixAt !== "function") return;
+    const visible = fillBuildingMatrices(mesh, model.buildings, null);
+    onVisible(visible);
+    writeFacadeAttributes(geometry, model.buildings);
+    filledBuildings.current = model.buildings;
+    filledOnce.current = true;
+  }, [geometry, model.buildings, onVisible, useKit]);
+
+  useFrame(() => {
+    if (useKit) return;
+    const mesh = meshRef.current;
+    if (!mesh || typeof mesh.setMatrixAt !== "function") return;
+    const cameraUnchanged =
+      filledCamera.current.x === camera.position.x && filledCamera.current.z === camera.position.z;
+    if (
+      shouldSkipBuildingMatrixFill({
+        keepAll,
+        buildingsUnchanged: filledBuildings.current === model.buildings,
+        cameraUnchanged,
+        alreadyFilled: filledOnce.current,
+      })
+    ) {
+      return;
+    }
+    const radius = Math.max(80, camera.position.length() * 1.4);
+    const visible = fillBuildingMatrices(
+      mesh,
+      model.buildings,
+      keepAll ? null : cityViewFromCamera(camera.position.x, camera.position.z, radius),
+    );
+    onVisible(visible);
+    filledBuildings.current = model.buildings;
+    filledCamera.current = { x: camera.position.x, z: camera.position.z };
+    filledOnce.current = true;
+  });
+
+  useEffect(() => {
+    if (useKit) return;
+    return () => {
+      material.dispose();
+      geometry.dispose();
+    };
+  }, [geometry, material, useKit]);
 
   const markerBuildings = useMemo(
     () => model.buildings.filter((b) => visualFor(b.id, tests) !== "none"),
     [model.buildings, tests],
   );
 
+  if (!useKit) {
+    return (
+      <group>
+        <instancedMesh
+          ref={meshRef}
+          args={[geometry, material, Math.max(model.buildings.length, 1)]}
+          castShadow
+          receiveShadow
+          frustumCulled
+          onClick={(ev: ThreeEvent<MouseEvent>) => {
+            const id = buildingIdFromInstance(ev.instanceId, ids);
+            if (id) onPick?.(id);
+          }}
+        />
+        <TestMarkers buildings={markerBuildings} tests={tests} />
+      </group>
+    );
+  }
+
   return (
     <group>
       {ALL_PART_KINDS.map((kind) => {
-        const parts = groups[kind];
+        const parts = groups?.[kind] ?? [];
         if (!parts.length) return null;
         return (
           <KitPartMesh
@@ -369,6 +451,23 @@ function Buildings({
       <TestMarkers buildings={markerBuildings} tests={tests} />
     </group>
   );
+}
+
+function writeFacadeAttributes(geometry: BoxGeometry, buildings: SceneBuilding[]): void {
+  const tint = new Float32Array(buildings.length * 3);
+  const accent = new Float32Array(buildings.length * 3);
+  const floors = new Float32Array(buildings.length);
+  const rhythm = new Float32Array(buildings.length);
+  buildings.forEach((b, i) => {
+    tint.set(hexToRgb(b.facade.tint), i * 3);
+    accent.set(hexToRgb(b.facade.accent), i * 3);
+    floors[i] = b.facade.floors;
+    rhythm[i] = b.facade.windowRhythm;
+  });
+  geometry.setAttribute("instanceTint", new InstancedBufferAttribute(tint, 3));
+  geometry.setAttribute("instanceAccent", new InstancedBufferAttribute(accent, 3));
+  geometry.setAttribute("instanceFloors", new InstancedBufferAttribute(floors, 1));
+  geometry.setAttribute("instanceRhythm", new InstancedBufferAttribute(rhythm, 1));
 }
 
 function KitPartMesh({

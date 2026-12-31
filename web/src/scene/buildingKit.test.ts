@@ -98,9 +98,7 @@ describe("buildingParts", () => {
     expect(kinds.has("plinth")).toBe(true);
     expect(kinds.has("shopfront")).toBe(true);
     expect(kinds.has("story")).toBe(true);
-    expect(
-      [...kinds].some((k) => k.startsWith("roof_")),
-    ).toBe(true);
+    expect([...kinds].some((k) => k.startsWith("roof_"))).toBe(true);
   });
 
   it("groups parts by kind for instancing", () => {
