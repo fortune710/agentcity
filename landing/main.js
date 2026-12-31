@@ -25,8 +25,13 @@
   var reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   var live = document.getElementById('live');
   var current = 'macos';
+  var cmdEpoch = 0;
 
   function announce(msg) { if (live) { live.textContent = ''; setTimeout(function () { live.textContent = msg; }, 30); } }
+
+  function persistOS(os) {
+    try { localStorage.setItem('agentcity-os', os); } catch (err) {}
+  }
 
   // OS icons (simple monochrome glyphs drawn inline)
   var ICONS = {
@@ -41,13 +46,23 @@
     if (!OS[os]) return;
     current = os;
     var info = OS[os];
+    cmdEpoch += 1;
+    var epoch = cmdEpoch;
     document.querySelectorAll('[data-os-group]').forEach(function (group) {
       var code = group.querySelector('[data-os-cmd]');
-      if (code && code.textContent !== info.cmd) {
-        if (reduceMotion.matches) { code.textContent = info.cmd; }
-        else {
+      if (code) {
+        if (code.textContent === info.cmd) {
+          code.classList.remove('swap');
+        } else if (reduceMotion.matches) {
+          code.textContent = info.cmd;
+          code.classList.remove('swap');
+        } else {
           code.classList.add('swap');
-          setTimeout(function () { code.textContent = info.cmd; code.classList.remove('swap'); }, 160);
+          setTimeout(function () {
+            if (epoch !== cmdEpoch) return;
+            code.textContent = info.cmd;
+            code.classList.remove('swap');
+          }, 160);
         }
       }
       var st = group.parentElement.querySelector('[data-os-status]') || group.querySelector('[data-os-status]');
@@ -66,7 +81,10 @@
     });
     var panel = document.getElementById('panel-os');
     if (panel) panel.setAttribute('aria-labelledby', 'tab-' + os);
-    if (announceIt) announce(info.name + ' selected. Install command: ' + info.cmd);
+    if (announceIt) {
+      announce(info.name + ' selected. Install command: ' + info.cmd);
+      persistOS(os);
+    }
   }
 
   // Dropdown
@@ -87,19 +105,23 @@
   }
   function highlight() {
     options.forEach(function (o, i) { o.classList.toggle('active', i === activeIdx); });
-    menu.setAttribute('aria-activedescendant', options[activeIdx].dataset.os);
+    menu.setAttribute('aria-activedescendant', options[activeIdx].id);
   }
-  btn.addEventListener('click', function () { menu.hidden ? openMenu() : closeMenu(false); });
-  btn.addEventListener('keydown', function (e) {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      if (menu.hidden) openMenu();
-    }
-  });
   options.forEach(function (o, i) {
     o.id = 'os-opt-' + o.dataset.os;
     o.addEventListener('click', function () { applyOS(o.dataset.os, true); closeMenu(true); });
     o.addEventListener('mousemove', function () { activeIdx = i; highlight(); });
+  });
+  btn.addEventListener('click', function () { menu.hidden ? openMenu() : closeMenu(false); });
+  btn.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (menu.hidden) {
+        // Opening keystroke must not reach the document handler (which would select+close).
+        e.stopPropagation();
+        openMenu();
+      }
+    }
   });
   document.addEventListener('keydown', function (e) {
     if (menu.hidden) return;
@@ -213,11 +235,8 @@
   });
 
   // macOS is the default, as on the reference download page; a saved choice wins.
+  // User selections (clicks and keyboard) persist inside applyOS when announceIt is true.
   var saved = null;
   try { saved = localStorage.getItem('agentcity-os'); } catch (e) {}
   applyOS(OS[saved] ? saved : 'macos', false);
-  document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-os], [data-os-tab]');
-    if (t) { try { localStorage.setItem('agentcity-os', current); } catch (err) {} }
-  });
 })();

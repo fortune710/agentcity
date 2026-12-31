@@ -218,9 +218,11 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.015em; line-height: 1.1; font-weight:
 .footer-links a { text-decoration: none; }
 .footer-links a:hover { color: var(--fg); text-decoration: underline; }
 
-/* Reveal */
-.reveal { opacity: 0; transform: translateY(14px); transition: opacity .6s ease, transform .6s ease; }
-.reveal.in { opacity: 1; transform: none; }
+/* Reveal: visible by default so content remains readable without JS.
+   html.js (set in the head bootstrap) enables the animated hide-until-in path. */
+.reveal { opacity: 1; transform: none; }
+html.js .reveal { opacity: 0; transform: translateY(14px); transition: opacity .6s ease, transform .6s ease; }
+html.js .reveal.in { opacity: 1; transform: none; }
 
 @media (max-width: 860px) {
   .features { grid-template-columns: 1fr; }
@@ -252,6 +254,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.015em; line-height: 1.1; font-weight:
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
-  .reveal { opacity: 1; transform: none; }
+  .reveal,
+  html.js .reveal { opacity: 1; transform: none; }
   .feature:hover .feature-media img { transform: none; }
 }
