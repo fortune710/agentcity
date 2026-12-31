@@ -29,7 +29,8 @@ describe("denseLayout", () => {
     expect(isTighterThan(source, a)).toBe(true);
     expect(a.w).toBeLessThan(20);
     expect(a.d).toBeLessThan(20);
-    expect(b.x).toBeGreaterThan(a.x + a.w);
+    // Two districts pack into adjacent cells of a 2-column grid.
+    expect(b.x).toBeGreaterThanOrEqual(a.w);
   });
 
   it("relocates buildings into densified district origins", () => {

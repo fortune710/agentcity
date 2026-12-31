@@ -57,45 +57,49 @@ export function densifyDistrictBounds(
     byDistrict.set(b.districtId, list);
   }
 
-  const packed: LayoutDistrict[] = [];
-  let cursorX = 0;
+  const locals: LayoutDistrict[] = [];
   const sorted = [...districts].sort((a, b) => a.id.localeCompare(b.id));
 
   for (const d of sorted) {
     const members = byDistrict.get(d.id) ?? [];
-    let local: LayoutDistrict;
     if (!members.length) {
-      local = { id: d.id, x: 0, z: 0, w: minEdge, d: minEdge };
-    } else {
-      let minX = Infinity;
-      let minZ = Infinity;
-      let maxX = -Infinity;
-      let maxZ = -Infinity;
-      for (const b of members) {
-        minX = Math.min(minX, b.x);
-        minZ = Math.min(minZ, b.z);
-        maxX = Math.max(maxX, b.x + b.w);
-        maxZ = Math.max(maxZ, b.z + b.d);
-      }
-      local = {
-        id: d.id,
-        x: minX - pad,
-        z: minZ - pad,
-        w: Math.max(minEdge, maxX - minX + pad * 2),
-        d: Math.max(minEdge, maxZ - minZ + pad * 2),
-      };
+      locals.push({ id: d.id, x: 0, z: 0, w: minEdge, d: minEdge });
+      continue;
     }
-    // Slide districts into a tighter street grid along X while preserving relative Z.
-    packed.push({
+    let minX = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxZ = -Infinity;
+    for (const b of members) {
+      minX = Math.min(minX, b.x);
+      minZ = Math.min(minZ, b.z);
+      maxX = Math.max(maxX, b.x + b.w);
+      maxZ = Math.max(maxZ, b.z + b.d);
+    }
+    locals.push({
+      id: d.id,
+      x: minX - pad,
+      z: minZ - pad,
+      w: Math.max(minEdge, maxX - minX + pad * 2),
+      d: Math.max(minEdge, maxZ - minZ + pad * 2),
+    });
+  }
+
+  // Pack into a compact 2D street grid (not a single horizontal strip).
+  const cols = Math.max(1, Math.ceil(Math.sqrt(locals.length)));
+  const cellW = Math.max(...locals.map((d) => d.w), minEdge) + gapX;
+  const cellD = Math.max(...locals.map((d) => d.d), minEdge) + gapX;
+  return locals.map((local, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    return {
       id: local.id,
-      x: cursorX,
-      z: local.z,
+      x: col * cellW,
+      z: row * cellD,
       w: local.w,
       d: local.d,
-    });
-    cursorX += local.w + gapX;
-  }
-  return packed;
+    };
+  });
 }
 
 /** Re-place buildings into densified district origins (same relative offsets). */

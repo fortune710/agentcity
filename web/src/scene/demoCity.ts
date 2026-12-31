@@ -61,12 +61,15 @@ export function createRichDemoCity(buildingCount = 48): CitySnapshotInput {
   const buildings: SceneBuildingInput[] = [];
   let made = 0;
 
+  const districtCols = 2;
   districtDefs.forEach((def, di) => {
     const n = Math.min(perDistrict, count - made);
     const cols = def.cols;
     const rows = Math.max(1, Math.ceil(n / cols));
-    const originX = di * (cols * (lot + gap) + 8);
-    const originZ = 0;
+    const blockW = cols * (lot + gap) + 8;
+    const blockD = rows * (lot + gap) + 8;
+    const originX = (di % districtCols) * blockW;
+    const originZ = Math.floor(di / districtCols) * blockD;
     const boundsW = cols * (lot + gap) + 2;
     const boundsD = rows * (lot + gap) + 2;
     const spareLots = [
