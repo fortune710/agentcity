@@ -7,6 +7,7 @@ WEB_DIR ?= web
 
 build-web:
 	cd $(WEB_DIR) && $(NPM) ci && $(NPM) run build
+	@rm -rf internal/localserver/webdist
 	@mkdir -p internal/localserver/webdist
 	@rm -rf internal/localserver/webdist/assets
 	@cp -R $(WEB_DIR)/dist/. internal/localserver/webdist/
