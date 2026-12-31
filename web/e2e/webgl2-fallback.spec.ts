@@ -105,46 +105,60 @@ async function sampleFrames(page: Page): Promise<FrameSample> {
   });
 }
 
-function waitForBuildingUpdated(
+async function armBuildingUpdatedListener(
   page: Page,
   buildingId: string,
   previousLoc: number,
-): Promise<BuildingUpdatedPayload> {
-  return page.evaluate(
-    ({ id, prevLoc }) =>
-      new Promise<BuildingUpdatedPayload>((resolve, reject) => {
-        const sockets = window.__AGENTCITY_E2E_SOCKETS__ ?? [];
-        const sock = sockets[sockets.length - 1];
-        if (!sock) {
-          reject(new Error("no tracked websocket for building.updated"));
-          return;
-        }
-        let timer = 0;
-        const onMessage = (ev: MessageEvent) => {
-          try {
-            const env = JSON.parse(String(ev.data)) as {
-              type?: string;
-              payload?: BuildingUpdatedPayload;
-            };
-            if (env.type !== "building.updated") return;
-            const payload = env.payload ?? {};
-            if (payload.buildingId !== id) return;
-            if (typeof payload.newLoc !== "number" || payload.newLoc === prevLoc) return;
-            window.clearTimeout(timer);
+): Promise<void> {
+  await page.evaluate(
+    ({ id, prevLoc }) => {
+      window.__AGENTCITY_E2E_UPDATE_LISTENER_READY__ = false;
+      const sockets = window.__AGENTCITY_E2E_SOCKETS__ ?? [];
+      const sock = sockets[sockets.length - 1];
+      if (!sock) {
+        throw new Error("no tracked websocket for building.updated");
+      }
+      window.__AGENTCITY_E2E_BUILDING_UPDATED__ = new Promise<BuildingUpdatedPayload>(
+        (resolve, reject) => {
+          let timer = 0;
+          const onMessage = (ev: MessageEvent) => {
+            try {
+              const env = JSON.parse(String(ev.data)) as {
+                type?: string;
+                payload?: BuildingUpdatedPayload;
+              };
+              if (env.type !== "building.updated") return;
+              const payload = env.payload ?? {};
+              if (payload.buildingId !== id) return;
+              if (typeof payload.newLoc !== "number" || payload.newLoc === prevLoc) return;
+              window.clearTimeout(timer);
+              sock.removeEventListener("message", onMessage);
+              resolve(payload);
+            } catch {
+              /* ignore malformed */
+            }
+          };
+          timer = window.setTimeout(() => {
             sock.removeEventListener("message", onMessage);
-            resolve(payload);
-          } catch {
-            /* ignore malformed */
-          }
-        };
-        timer = window.setTimeout(() => {
-          sock.removeEventListener("message", onMessage);
-          reject(new Error(`timed out waiting for building.updated ${id}`));
-        }, 15_000);
-        sock.addEventListener("message", onMessage);
-      }),
+            reject(new Error(`timed out waiting for building.updated ${id}`));
+          }, 15_000);
+          sock.addEventListener("message", onMessage);
+          window.__AGENTCITY_E2E_UPDATE_LISTENER_READY__ = true;
+        },
+      );
+    },
     { id: buildingId, prevLoc: previousLoc },
   );
+}
+
+async function waitForArmedBuildingUpdated(page: Page): Promise<BuildingUpdatedPayload> {
+  return page.evaluate(() => {
+    const pending = window.__AGENTCITY_E2E_BUILDING_UPDATED__;
+    if (!pending) {
+      throw new Error("building.updated listener was not armed");
+    }
+    return pending;
+  });
 }
 
 test.use({
@@ -290,6 +304,8 @@ test.describe("WebGL 2.0 fallback with WebGPU disabled", () => {
   });
 
   test("applies a live file edit on the demo city fixture", async ({ page }) => {
+    test.setTimeout(90_000);
+    expect(test.info().timeout).toBeGreaterThanOrEqual(90_000);
     expect(CITY_ROOT, "AGENTCITY_E2E_CITY_ROOT must point at the demo city fixture").not.toBe("");
     await cleanLiveEditFiles(CITY_ROOT);
     await page.goto(`/?${QUERY}`);
@@ -318,9 +334,17 @@ test.describe("WebGL 2.0 fallback with WebGPU disabled", () => {
       .toBeGreaterThan(beforeCount);
 
     const afterAdd = buildingCountFromHud(await hud.innerText());
-    const updated = waitForBuildingUpdated(page, mainId, mainLoc);
+    await armBuildingUpdatedListener(page, mainId, mainLoc);
+    await expect
+      .poll(
+        async () => page.evaluate(() => window.__AGENTCITY_E2E_UPDATE_LISTENER_READY__ === true),
+        {
+          timeout: 5_000,
+        },
+      )
+      .toBe(true);
     await appendFile(path.join(CITY_ROOT, "main.go"), "\nfunc Edited() {}\n", "utf8");
-    const payload = await updated;
+    const payload = await waitForArmedBuildingUpdated(page);
     expect(payload.buildingId).toBe(mainId);
     expect(payload.newLoc).not.toBe(mainLoc);
     // Same-file edit must not invent a new building.
@@ -336,5 +360,7 @@ declare global {
     __AGENTCITY_E2E_DRAW_CALLS__?: () => number;
     __AGENTCITY_E2E_FRAME_COUNT__?: () => number;
     __AGENTCITY_E2E_SOCKETS__?: WebSocket[];
+    __AGENTCITY_E2E_UPDATE_LISTENER_READY__?: boolean;
+    __AGENTCITY_E2E_BUILDING_UPDATED__?: Promise<BuildingUpdatedPayload>;
   }
 }
