@@ -1,7 +1,9 @@
 ## Summary
 <!-- What does this PR do? Link the Linear issue. -->
 
-- **Issue:** `DEF-XXX`
+- **Issue:** `DEF-XXX` / `NEW-<phase>.<nn>`
+- **Merge order:** `[P<phase> <n>/<total>]` (or `[P<phase> any]` for unordered side PRs)
+- **Parent PR:** `#<number>` or `none` (targets `main`)
 - **Stack base:** `<parent-branch>`
 - **Next in stack:** `<child-branch or none>`
 

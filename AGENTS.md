@@ -7,6 +7,12 @@ Concise rules for humans and AI agents working in this repo. Prefer small, focus
 - **TDD:** red → green → refactor. Write a failing test first, then the minimal fix, then clean up.
 - **Stacked PRs:** keep each PR around **~400 production LOC** (tests/docs extra). One concern per PR.
 - **Branches:** `def-<issue>-short-slug` (example: `def-270-init-cityid`). Feature side-PRs may use `feat/...` when Fortune asks.
+- **PR titles (merge order):** every PR title must start with its Fortune merge order so he can merge top-to-bottom without conflicts:
+  - Stacked / ordered: `[P<phase> <n>/<total>] <conventional title>` — example: `[P2 1/7] chore: add AGENTS.md coding rules…`
+  - Side PRs that can merge in any order: `[P<phase> any] <conventional title>`
+  - If the stack changes, **renumber titles of all open PRs in that phase**.
+  - When `<total>` is not yet known, use `[P<phase> <n>]` and fill in later.
+- **PR description:** always state **merge order** (`n/total` or `any`) and **parent PR** (GitHub number / none if against `main`).
 - **CodeRabbit:** `.coderabbit.yaml` sets `reviews.auto_review.enabled: true` with `base_branches: [".*"]` (drafts off) so PRs against **any** base branch are auto-reviewed—not only `main` / `def-*`. Still request `@coderabbitai review` / `full review` when a head needs a forced pass. Fix every valid finding on the introducing branch; reply and resolve invalid ones; re-request after pushes. Respect OSS rate limits (~1 review/hour; `<10` stars may require manual Trigger review).
 - **Do not merge** unless Fortune explicitly asks.
 
