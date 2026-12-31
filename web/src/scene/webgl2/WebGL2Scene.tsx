@@ -86,11 +86,13 @@ export function WebGL2Scene({ snapshot, tests, onPick }: WebGL2SceneProps) {
       onCreated={({ camera, gl }) => {
         camera.lookAt(24, 0, 8);
         gl.shadowMap.enabled = true;
-        gl.debug.onShaderError = () => {
+        gl.debug.onShaderError = (ctx, _program, vs, fs) => {
+          const vsLog = ctx.getShaderInfoLog(vs) ?? "";
+          const fsLog = ctx.getShaderInfoLog(fs) ?? "";
           void logShaderError({
             renderer: "webgl2",
             shader: "webgl2",
-            message: "shader compile failed",
+            message: `${vsLog} ${fsLog}`.trim() || "shader compile failed",
           });
         };
       }}

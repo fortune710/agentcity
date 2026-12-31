@@ -15,8 +15,6 @@ export const TILT_SHIFT_DEFAULTS = {
 } as const;
 
 export const TILT_SHIFT_VERTEX = `#version 300 es
-in vec3 position;
-in vec2 uv;
 out vec2 vUv;
 void main() {
   vUv = uv;
@@ -32,12 +30,12 @@ uniform vec2 uDirection;
 uniform vec2 uTexel;
 out highp vec4 fragColor;
 void main() {
-  vec2 step = uDirection * uTexel;
+  vec2 offset = uDirection * uTexel;
   vec4 sum = texture(tDiffuse, vUv) * 0.227027;
-  sum += texture(tDiffuse, vUv + step * 1.384615) * 0.316216;
-  sum += texture(tDiffuse, vUv - step * 1.384615) * 0.316216;
-  sum += texture(tDiffuse, vUv + step * 3.230769) * 0.070270;
-  sum += texture(tDiffuse, vUv - step * 3.230769) * 0.070270;
+  sum += texture(tDiffuse, vUv + offset * 1.384615) * 0.316216;
+  sum += texture(tDiffuse, vUv - offset * 1.384615) * 0.316216;
+  sum += texture(tDiffuse, vUv + offset * 3.230769) * 0.070270;
+  sum += texture(tDiffuse, vUv - offset * 3.230769) * 0.070270;
   fragColor = sum;
 }
 `;

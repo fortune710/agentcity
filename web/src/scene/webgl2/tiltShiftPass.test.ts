@@ -41,6 +41,8 @@ describe("tiltShiftPass", () => {
 
   it("declares GLSL 300 es shaders for the two blur passes and the composite", () => {
     expect(TILT_SHIFT_VERTEX.startsWith("#version 300 es")).toBe(true);
+    expect(TILT_SHIFT_VERTEX).not.toMatch(/in vec3 position/);
+    expect(TILT_SHIFT_BLUR_FRAGMENT).not.toMatch(/\bvec2 step\b/);
     expect(TILT_SHIFT_BLUR_FRAGMENT.startsWith("#version 300 es")).toBe(true);
     expect(TILT_SHIFT_COMPOSITE_FRAGMENT.startsWith("#version 300 es")).toBe(true);
     expect(TILT_SHIFT_BLUR_FRAGMENT).toMatch(/uDirection/);
