@@ -1,0 +1,10 @@
+{
+  "event_name": "PostToolUse",
+  "sessionId": "sess_portable_3",
+  "cwd": "/city",
+  "tool": "file.modify",
+  "input": {
+    "op": "delete",
+    "file_path": "old/file.go"
+  }
+}

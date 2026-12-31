@@ -1,0 +1,8 @@
+{
+  "hook_event_name": "PostToolUse",
+  "session_id": "sess_portable_5",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "vitest run"
+  }
+}
