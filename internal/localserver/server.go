@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"go.uber.org/zap"
 
+	"github.com/fortune710/agentcity/internal/logging"
 	"github.com/fortune710/agentcity/internal/protocol"
 )
 
@@ -82,10 +84,16 @@ func Listen(opts Options) (*Server, error) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte("[]"))
 	})
+	mux.HandleFunc("/api/client-logs", s.handleClientLogs)
 	mux.HandleFunc("/ws", s.handleWS)
 	mux.Handle("/", spaHandler())
-	s.http = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	s.http = &http.Server{Handler: withRequestID(mux), ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = s.http.Serve(ln) }()
+	logging.L().Info("localserver.started",
+		zap.String("event", "localserver.started"),
+		zap.String("addr", s.Addr()),
+		zap.Int("port", port),
+	)
 	return s, nil
 }
 
@@ -144,7 +152,48 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	logging.FromContext(r.Context()).Info("localserver.ws_connected",
+		zap.String("event", "localserver.ws_connected"),
+	)
 	s.hub.serveWS(r.Context(), conn)
+}
+
+func withRequestID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.Header.Get("X-Request-ID")
+		if id == "" {
+			id = fmt.Sprintf("%d", time.Now().UnixNano())
+		}
+		w.Header().Set("X-Request-ID", id)
+		ctx := logging.WithRequestID(r.Context(), id)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (s *Server) handleClientLogs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var payload map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	event, _ := payload["event"].(string)
+	if event == "" {
+		event = "client.log"
+	}
+	fields := make([]zap.Field, 0, len(payload)+1)
+	fields = append(fields, zap.String("event", event))
+	for k, v := range payload {
+		if k == "event" || k == "file_content" || k == "source" {
+			continue
+		}
+		fields = append(fields, zap.Any(k, v))
+	}
+	logging.FromContext(r.Context()).Info(event, fields...)
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func spaHandler() http.Handler {

@@ -8,8 +8,12 @@ import (
 	"runtime"
 	"sort"
 	"sync"
+	"time"
+
+	"go.uber.org/zap"
 
 	"github.com/fortune710/agentcity/internal/gitutil"
+	"github.com/fortune710/agentcity/internal/logging"
 )
 
 // File is a discovered code/text file.
@@ -21,6 +25,7 @@ type File struct {
 
 // Scan discovers code/text files under root (git-enhanced when available).
 func Scan(root string) ([]File, error) {
+	start := time.Now()
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return nil, fmt.Errorf("abs: %w", err)
@@ -65,7 +70,17 @@ func Scan(root string) ([]File, error) {
 	}
 	sort.Strings(filtered)
 
-	return hashParallel(abs, filtered)
+	files, err := hashParallel(abs, filtered)
+	if err != nil {
+		logging.L().Error("scanner.failed", zap.String("event", "scanner.failed"), zap.Error(err))
+		return nil, err
+	}
+	logging.L().Info("scanner.completed",
+		zap.String("event", "scanner.completed"),
+		zap.Int("file_count", len(files)),
+		zap.Int64("duration_ms", time.Since(start).Milliseconds()),
+	)
+	return files, nil
 }
 
 func walkFS(root string, ignorer *IgnoreMatcher) ([]string, error) {
