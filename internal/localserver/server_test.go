@@ -27,7 +27,7 @@ func TestListenBindsLoopbackDefaultPort(t *testing.T) {
 }
 
 func TestListenFallsBackWhenPortOccupied(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:4747")
+	ln, err := listenRetry(t, "127.0.0.1:4747")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ln.Close() })
 
@@ -37,6 +37,20 @@ func TestListenFallsBackWhenPortOccupied(t *testing.T) {
 	assert.Equal(t, "127.0.0.1", host)
 	assert.NotEqual(t, "4747", port)
 	assert.GreaterOrEqual(t, atoiPort(t, port), 4748)
+}
+
+func listenRetry(t *testing.T, addr string) (net.Listener, error) {
+	t.Helper()
+	var last error
+	for i := 0; i < 20; i++ {
+		ln, err := net.Listen("tcp", addr)
+		if err == nil {
+			return ln, nil
+		}
+		last = err
+		time.Sleep(10 * time.Millisecond)
+	}
+	return nil, last
 }
 
 func TestHealthz(t *testing.T) {

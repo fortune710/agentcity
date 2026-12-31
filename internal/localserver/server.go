@@ -105,7 +105,13 @@ func (s *Server) Close() error {
 	s.hub.closeAll()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	return s.http.Shutdown(ctx)
+	err := s.http.Shutdown(ctx)
+	// Shutdown closes the listener, but an explicit Close makes the port
+	// reusable immediately for subsequent tests that rebind the same address.
+	if s.ln != nil {
+		_ = s.ln.Close()
+	}
+	return err
 }
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
