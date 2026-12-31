@@ -78,6 +78,7 @@ describe("App city rendering", () => {
     expect(screen.getByLabelText("city hud")).toHaveTextContent(
       `${String(DEMO_CITY_SNAPSHOT.buildings.length)} buildings`,
     );
+    expect(screen.getByTestId("renderer-badge")).toHaveTextContent("WebGL2");
     expect(screen.queryByTestId("placeholder-box")).not.toBeInTheDocument();
   });
 });

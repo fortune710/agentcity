@@ -69,3 +69,35 @@ export async function logSceneInitialized(fields: SceneInitializedFields): Promi
   logger.info("renderer.scene_initialized", payload);
   await postClientLog(payload);
 }
+
+export interface RendererSelectionFields {
+  renderer: "webgpu" | "webgl2";
+  reason: string;
+  duration_ms: number;
+}
+
+function rendererSelectionPayload(
+  event: "renderer.selected" | "renderer.fallback_triggered",
+  fields: RendererSelectionFields,
+): Record<string, unknown> {
+  return {
+    event,
+    renderer: fields.renderer,
+    browser: detectBrowser(typeof navigator === "undefined" ? "" : navigator.userAgent),
+    reason: fields.reason,
+    session_id: getSessionId(),
+    duration_ms: fields.duration_ms,
+  };
+}
+
+export async function logRendererSelected(fields: RendererSelectionFields): Promise<void> {
+  const payload = rendererSelectionPayload("renderer.selected", fields);
+  logger.info("renderer.selected", payload);
+  await postClientLog(payload);
+}
+
+export async function logRendererFallbackTriggered(fields: RendererSelectionFields): Promise<void> {
+  const payload = rendererSelectionPayload("renderer.fallback_triggered", fields);
+  logger.warn("renderer.fallback_triggered", payload);
+  await postClientLog(payload);
+}

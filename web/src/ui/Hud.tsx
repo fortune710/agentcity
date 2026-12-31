@@ -1,3 +1,5 @@
+import { RendererBadge } from "./RendererBadge";
+
 export interface HudProps {
   cityName: string;
   buildingCount: number;
@@ -11,7 +13,7 @@ export function Hud({ cityName, buildingCount, renderer, demo }: HudProps) {
     <div className="hud" aria-label="city hud">
       <span>{cityName}</span>
       <span>{buildingCount} buildings</span>
-      <span className="badge">{renderer === "webgpu" ? "WebGPU" : "WebGL2"}</span>
+      <RendererBadge renderer={renderer} />
     </div>
   );
 }
