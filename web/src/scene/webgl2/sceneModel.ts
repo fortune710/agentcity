@@ -1,4 +1,4 @@
-import { selectKit, type Archetype, type KitSelection } from "../buildingKit";
+import { asArchetype, selectKit, type Archetype, type KitSelection } from "../buildingKit";
 import { facadeParamsFromKit, type FacadeParams } from "../facadeShader";
 import { paletteFor, type Palette } from "../palettes";
 import { buildRoadGraph, type DistrictBounds, type RoadGraph } from "../roadGraph";
@@ -130,18 +130,6 @@ function building(
   };
 }
 
-function asTier(tier: string): Archetype {
-  if (tier === "midrise" || tier === "tower") return tier;
-  return "house";
-}
-
-function heightFor(tier: Archetype, loc: number): number {
-  const floors = Math.max(1, Math.round(loc / 25));
-  if (tier === "tower") return Math.max(14, floors * 1.15);
-  if (tier === "midrise") return Math.max(7, floors * 0.95);
-  return Math.max(2.2, floors * 0.7);
-}
-
 function fallbackPos(index: number): ScenePos {
   return { x: (index % 8) * 4, z: Math.floor(index / 8) * 4 };
 }
@@ -177,9 +165,9 @@ export function buildCitySceneModel(snapshot: CitySnapshotInput): CitySceneModel
   const cityId = snapshot.cityId ?? "cty_local";
   const occupied = snapshot.buildings.filter((b) => (b.lotStatus ?? "occupied") !== "empty");
   const buildings: SceneBuilding[] = occupied.map((b, index) => {
-    const tier = asTier(b.tier);
     const loc = b.loc ?? 20;
-    const kit = selectKit(b.id, tier);
+    const tier = asArchetype(b.tier, loc);
+    const kit = selectKit(b.id, tier, loc);
     const palette = paletteFor(b.language);
     const pos = b.pos ?? fallbackPos(index);
     const footprint = b.footprint ?? { w: 2, d: 2 };
@@ -194,7 +182,7 @@ export function buildCitySceneModel(snapshot: CitySnapshotInput): CitySceneModel
       z: pos.z,
       w: footprint.w,
       d: footprint.d,
-      height: heightFor(tier, loc),
+      height: kit.massing.height,
       kit,
       palette,
       facade: facadeParamsFromKit(loc, palette.facade, palette.accent, kit.windowRhythm),

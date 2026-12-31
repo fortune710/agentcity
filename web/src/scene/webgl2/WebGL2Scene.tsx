@@ -17,7 +17,19 @@ import {
   logSceneInitialized,
   logShaderError,
 } from "../../state/clientLogger";
-import { createFacadeMaterial, hexToRgb } from "./facadeMaterial";
+import {
+  ALL_PART_KINDS,
+  groupPartsByKind,
+  type BuildingPartInstance,
+  type PartKind,
+} from "../buildingParts";
+import { hexToRgb } from "./facadeMaterial";
+import {
+  createFallbackBuildingResources,
+  createKitPartResources,
+  disposeKitPartResources,
+  kitPartPickIds,
+} from "./kitSceneResources";
 import { reducedEffectsFromQuery, totalParticleCap, weatherFromQuery } from "./particlePools";
 import { buildCitySceneModel, type CitySnapshotInput, type SceneBuilding } from "./sceneModel";
 import { createTrafficUpdater } from "./trafficUpdater";
@@ -47,6 +59,7 @@ import {
   cityExtent,
   cityViewFromCamera,
   fillBuildingMatrices,
+  fillKitPartMatrices,
   fillLotMatrices,
   fillMassingMatrices,
   fillRoadMatrices,
@@ -58,6 +71,9 @@ import { readPerfDrawCalls } from "./sceneDrawCalls";
 import { resolveVisualTests, type BuildingTestState } from "./visualTests";
 
 export type { BuildingTestState };
+
+/** Above this count, collapse to one box InstancedMesh (benchmark / huge repos). */
+const KIT_INSTANCE_LIMIT = 180;
 
 export interface WebGL2SceneProps {
   snapshot: CitySnapshotInput;
@@ -332,9 +348,15 @@ function Buildings({
   keepAll: boolean;
   onVisible: (count: number) => void;
 }) {
+  const useKit = model.buildings.length <= KIT_INSTANCE_LIMIT;
+  const groups = useMemo(
+    () => (useKit ? groupPartsByKind(model.buildings) : null),
+    [model.buildings, useKit],
+  );
   const meshRef = useRef<InstancedMesh>(null);
-  const material = useMemo(() => createFacadeMaterial(), []);
-  const geometry = useMemo(() => new BoxGeometry(1, 1, 1), []);
+  const fallback = useMemo(() => createFallbackBuildingResources(useKit), [useKit]);
+  const material = fallback?.material ?? null;
+  const geometry = fallback?.geometry ?? null;
   const ids = useMemo(() => model.buildings.map((b) => b.id), [model.buildings]);
   const camera = useThree((s) => s.camera);
   const filledBuildings = useRef<SceneBuilding[] | null>(null);
@@ -342,16 +364,21 @@ function Buildings({
   const filledOnce = useRef(false);
 
   useLayoutEffect(() => {
+    if (useKit) {
+      onVisible(model.buildings.length);
+      return;
+    }
     const mesh = meshRef.current;
-    if (!mesh || typeof mesh.setMatrixAt !== "function") return;
+    if (!mesh || !geometry || typeof mesh.setMatrixAt !== "function") return;
     const visible = fillBuildingMatrices(mesh, model.buildings, null);
     onVisible(visible);
     writeFacadeAttributes(geometry, model.buildings);
     filledBuildings.current = model.buildings;
     filledOnce.current = true;
-  }, [geometry, model.buildings, onVisible]);
+  }, [geometry, model.buildings, onVisible, useKit]);
 
   useFrame(() => {
+    if (useKit) return;
     const mesh = meshRef.current;
     if (!mesh || typeof mesh.setMatrixAt !== "function") return;
     const cameraUnchanged =
@@ -380,8 +407,8 @@ function Buildings({
 
   useEffect(() => {
     return () => {
-      material.dispose();
-      geometry.dispose();
+      material?.dispose();
+      geometry?.dispose();
     };
   }, [geometry, material]);
 
@@ -390,19 +417,40 @@ function Buildings({
     [model.buildings, tests],
   );
 
+  if (!useKit && geometry && material) {
+    return (
+      <group>
+        <instancedMesh
+          ref={meshRef}
+          args={[geometry, material, Math.max(model.buildings.length, 1)]}
+          castShadow
+          receiveShadow
+          frustumCulled
+          onClick={(ev: ThreeEvent<MouseEvent>) => {
+            const id = buildingIdFromInstance(ev.instanceId, ids);
+            if (id) onPick?.(id);
+          }}
+        />
+        <TestMarkers buildings={markerBuildings} tests={tests} />
+      </group>
+    );
+  }
+
   return (
     <group>
-      <instancedMesh
-        ref={meshRef}
-        args={[geometry, material, Math.max(model.buildings.length, 1)]}
-        castShadow
-        receiveShadow
-        frustumCulled
-        onClick={(ev: ThreeEvent<MouseEvent>) => {
-          const id = buildingIdFromInstance(ev.instanceId, ids);
-          if (id) onPick?.(id);
-        }}
-      />
+      {ALL_PART_KINDS.map((kind) => {
+        const parts = groups?.[kind] ?? [];
+        if (!parts.length) return null;
+        return (
+          <KitPartMesh
+            key={kind}
+            kind={kind}
+            parts={parts}
+            pickIds={kitPartPickIds(kind, parts)}
+            onPick={onPick}
+          />
+        );
+      })}
       <TestMarkers buildings={markerBuildings} tests={tests} />
     </group>
   );
@@ -418,6 +466,72 @@ function writeFacadeAttributes(geometry: BoxGeometry, buildings: SceneBuilding[]
     accent.set(hexToRgb(b.facade.accent), i * 3);
     floors[i] = b.facade.floors;
     rhythm[i] = b.facade.windowRhythm;
+  });
+  geometry.setAttribute("instanceTint", new InstancedBufferAttribute(tint, 3));
+  geometry.setAttribute("instanceAccent", new InstancedBufferAttribute(accent, 3));
+  geometry.setAttribute("instanceFloors", new InstancedBufferAttribute(floors, 1));
+  geometry.setAttribute("instanceRhythm", new InstancedBufferAttribute(rhythm, 1));
+}
+
+function KitPartMesh({
+  kind,
+  parts,
+  pickIds,
+  onPick,
+}: {
+  kind: PartKind;
+  parts: BuildingPartInstance[];
+  pickIds?: string[];
+  onPick?: (buildingId: string) => void;
+}) {
+  const meshRef = useRef<InstancedMesh>(null);
+  const resources = useMemo(() => createKitPartResources(kind), [kind]);
+  const { geometry, material, useFacade } = resources;
+
+  useLayoutEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh || typeof mesh.setMatrixAt !== "function") return;
+    fillKitPartMatrices(mesh, parts, !useFacade);
+    if (useFacade && geometry instanceof BoxGeometry) {
+      writePartFacadeAttributes(geometry, parts);
+    }
+  }, [geometry, parts, useFacade]);
+
+  useEffect(() => {
+    return () => {
+      disposeKitPartResources(resources);
+    };
+  }, [resources]);
+
+  return (
+    <instancedMesh
+      ref={meshRef}
+      args={[geometry, material, Math.max(parts.length, 1)]}
+      castShadow
+      receiveShadow={kind === "plinth" || kind === "yard"}
+      frustumCulled
+      onClick={
+        pickIds
+          ? (ev: ThreeEvent<MouseEvent>) => {
+              const id = buildingIdFromInstance(ev.instanceId, pickIds);
+              if (id) onPick?.(id);
+            }
+          : undefined
+      }
+    />
+  );
+}
+
+function writePartFacadeAttributes(geometry: BoxGeometry, parts: BuildingPartInstance[]): void {
+  const tint = new Float32Array(parts.length * 3);
+  const accent = new Float32Array(parts.length * 3);
+  const floors = new Float32Array(parts.length);
+  const rhythm = new Float32Array(parts.length);
+  parts.forEach((p, i) => {
+    tint.set(hexToRgb(p.color), i * 3);
+    accent.set(hexToRgb(p.accent), i * 3);
+    floors[i] = p.floors;
+    rhythm[i] = p.rhythm;
   });
   geometry.setAttribute("instanceTint", new InstancedBufferAttribute(tint, 3));
   geometry.setAttribute("instanceAccent", new InstancedBufferAttribute(accent, 3));

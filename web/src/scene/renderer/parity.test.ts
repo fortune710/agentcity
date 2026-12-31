@@ -29,7 +29,7 @@ describe("renderer parity", () => {
     const first = model.buildings[0];
     expect(first).toBeDefined();
     if (!first) return;
-    const kit = selectKit(first.id, first.tier);
+    const kit = selectKit(first.id, first.tier, first.loc);
     expect(first.kit).toEqual(kit);
     expect(first.palette).toEqual(paletteFor(first.language));
     expect(first.facade).toEqual(

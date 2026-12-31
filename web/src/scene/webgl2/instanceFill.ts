@@ -1,4 +1,5 @@
 import { Color, Matrix4, Quaternion, Vector3, type InstancedMesh } from "three";
+import type { BuildingPartInstance } from "../buildingParts";
 import type { RoadGraph } from "../roadGraph";
 import type { CitySceneModel, SceneBuilding, SceneLot } from "./sceneModel";
 import { aabbVisible, estimateDrawCalls, type Aabb } from "./perfBudget";
@@ -51,6 +52,31 @@ export function fillBuildingMatrices(
   mesh.count = buildings.length;
   refreshBounds(mesh);
   return visible;
+}
+
+/** Fill an InstancedMesh from modular kit part instances (colors optional). */
+export function fillKitPartMatrices(
+  mesh: InstancedMesh,
+  parts: BuildingPartInstance[],
+  withColors = true,
+): number {
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (!part) continue;
+    scratchPos.set(part.x, part.y, part.z);
+    scratchQuat.setFromAxisAngle(yAxis, part.rotY);
+    scratchScale.set(part.sx, part.sy, part.sz);
+    dummy.compose(scratchPos, scratchQuat, scratchScale);
+    mesh.setMatrixAt(i, dummy);
+    if (withColors) {
+      mesh.setColorAt(i, scratchColor.set(part.color));
+    }
+  }
+  mesh.count = parts.length;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (withColors && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  refreshBounds(mesh);
+  return parts.length;
 }
 
 export function fillRoadMatrices(mesh: InstancedMesh, roads: RoadGraph): void {
