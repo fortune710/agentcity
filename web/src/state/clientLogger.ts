@@ -30,6 +30,25 @@ export interface RendererSelectionFields {
   duration_ms: number;
 }
 
+export interface QualitySteppedDownFields {
+  renderer: "webgpu" | "webgl2";
+  city_id: string;
+  fps_avg: number;
+  draw_calls: number;
+  shadow_map_size: number;
+  quality_tier: string;
+}
+
+export interface BenchmarkSampledFields {
+  renderer: "webgpu" | "webgl2";
+  city_id: string;
+  fps_avg: number;
+  draw_calls: number;
+  shadow_map_size: number;
+  quality_tier: string;
+  duration_ms: number;
+}
+
 let sessionId: string | null = null;
 
 export function resetClientLogger(): void {
@@ -151,5 +170,38 @@ export async function logShaderError(fields: ShaderErrorFields): Promise<void> {
     message: fields.message,
   };
   logger.error("renderer.shader_error", payload);
+  await postClientLog(payload);
+}
+
+export async function logQualitySteppedDown(fields: QualitySteppedDownFields): Promise<void> {
+  const payload = {
+    event: "renderer.quality_stepped_down",
+    renderer: fields.renderer,
+    browser: browserId(),
+    session_id: getSessionId(),
+    city_id: fields.city_id,
+    fps_avg: fields.fps_avg,
+    draw_calls: fields.draw_calls,
+    shadow_map_size: fields.shadow_map_size,
+    quality_tier: fields.quality_tier,
+  };
+  logger.info("renderer.quality_stepped_down", payload);
+  await postClientLog(payload);
+}
+
+export async function logBenchmarkSampled(fields: BenchmarkSampledFields): Promise<void> {
+  const payload = {
+    event: "renderer.benchmark_sampled",
+    renderer: fields.renderer,
+    browser: browserId(),
+    session_id: getSessionId(),
+    city_id: fields.city_id,
+    fps_avg: fields.fps_avg,
+    draw_calls: fields.draw_calls,
+    shadow_map_size: fields.shadow_map_size,
+    quality_tier: fields.quality_tier,
+    duration_ms: fields.duration_ms,
+  };
+  logger.info("renderer.benchmark_sampled", payload);
   await postClientLog(payload);
 }

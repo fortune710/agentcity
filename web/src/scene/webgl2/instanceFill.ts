@@ -1,0 +1,152 @@
+import { Matrix4, Quaternion, Vector3, type InstancedMesh } from "three";
+import type { RoadGraph } from "../roadGraph";
+import type { CitySceneModel, SceneBuilding, SceneLot } from "./sceneModel";
+import { aabbVisible, estimateDrawCalls, type Aabb } from "./perfBudget";
+
+const dummy = new Matrix4();
+const scratchPos = new Vector3();
+const scratchQuat = new Quaternion();
+const scratchScale = new Vector3();
+const yAxis = new Vector3(0, 1, 0);
+const xAxis = new Vector3(1, 0, 0);
+const scratchBox: Aabb = { minX: 0, minZ: 0, maxX: 0, maxZ: 0 };
+
+export function fillBuildingMatrices(
+  mesh: InstancedMesh,
+  buildings: SceneBuilding[],
+  view: Aabb | null,
+): number {
+  let visible = 0;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!b) continue;
+    scratchBox.minX = b.x;
+    scratchBox.minZ = b.z;
+    scratchBox.maxX = b.x + b.w;
+    scratchBox.maxZ = b.z + b.d;
+    const show = view === null || aabbVisible(scratchBox, view);
+    if (show) {
+      dummy.makeScale(b.w, b.height, b.d);
+      dummy.setPosition(b.x + b.w / 2, b.height / 2, b.z + b.d / 2);
+      visible += 1;
+    } else {
+      dummy.makeScale(0, 0, 0);
+      dummy.setPosition(b.x, -1000, b.z);
+    }
+    mesh.setMatrixAt(i, dummy);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.count = buildings.length;
+  return visible;
+}
+
+export function fillRoadMatrices(mesh: InstancedMesh, roads: RoadGraph): void {
+  const nodes = new Map(roads.nodes.map((n) => [n.id, n.pos]));
+  let i = 0;
+  for (const edge of roads.edges) {
+    const a = nodes.get(edge.from);
+    const b = nodes.get(edge.to);
+    if (!a || !b) continue;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.max(Math.hypot(dx, dz), 0.2);
+    scratchPos.set((a.x + b.x) / 2, 0.04, (a.z + b.z) / 2);
+    scratchQuat.setFromAxisAngle(yAxis, Math.atan2(dx, dz));
+    scratchScale.set(1.6, 0.08, len);
+    dummy.compose(scratchPos, scratchQuat, scratchScale);
+    mesh.setMatrixAt(i, dummy);
+    i += 1;
+  }
+  mesh.count = i;
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
+export function fillLotMatrices(mesh: InstancedMesh, lots: SceneLot[]): void {
+  for (let i = 0; i < lots.length; i++) {
+    const lot = lots[i];
+    if (!lot) continue;
+    scratchPos.set(lot.x + 1.5, 0.03, lot.z + 1.5);
+    scratchQuat.setFromAxisAngle(xAxis, -Math.PI / 2);
+    scratchScale.set(3.2, 3.2, 1);
+    dummy.compose(scratchPos, scratchQuat, scratchScale);
+    mesh.setMatrixAt(i, dummy);
+  }
+  mesh.count = lots.length;
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
+export function fillTreeMatrices(mesh: InstancedMesh, lots: SceneLot[]): number {
+  let i = 0;
+  for (const lot of lots) {
+    if (lot.kind !== "trees" && lot.kind !== "park") continue;
+    dummy.makeScale(1, 1, 1);
+    dummy.setPosition(lot.x + 1.5, 1.1, lot.z + 1.5);
+    mesh.setMatrixAt(i, dummy);
+    i += 1;
+  }
+  mesh.count = i;
+  mesh.instanceMatrix.needsUpdate = true;
+  return i;
+}
+
+export function fillWaterMatrices(mesh: InstancedMesh, water: CitySceneModel["water"]): void {
+  for (let i = 0; i < water.length; i++) {
+    const plane = water[i];
+    if (!plane) continue;
+    scratchPos.set(plane.x + plane.w / 2, 0.02, plane.z + plane.d / 2);
+    scratchQuat.setFromAxisAngle(xAxis, -Math.PI / 2);
+    scratchScale.set(plane.w, plane.d, 1);
+    dummy.compose(scratchPos, scratchQuat, scratchScale);
+    mesh.setMatrixAt(i, dummy);
+  }
+  mesh.count = water.length;
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
+export function fillMassingMatrices(mesh: InstancedMesh, model: CitySceneModel): void {
+  let i = 0;
+  for (const mass of model.massing) {
+    const district = model.districts.find((d) => d.id === mass.districtId);
+    if (!district) continue;
+    dummy.makeScale(district.w * 0.7, mass.height, district.d * 0.7);
+    dummy.setPosition(district.x + district.w / 2, mass.height / 2, district.z + district.d / 2);
+    mesh.setMatrixAt(i, dummy);
+    i += 1;
+  }
+  mesh.count = i;
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
+export function cityViewFromCamera(x: number, z: number, radius: number): Aabb {
+  return { minX: x - radius, minZ: z - radius, maxX: x + radius, maxZ: z + radius };
+}
+
+export function cityDrawCallEstimate(model: CitySceneModel): number {
+  const trees = model.lots.filter((lot) => lot.kind === "trees" || lot.kind === "park").length;
+  return estimateDrawCalls({
+    buildings: model.buildings.length,
+    roads: model.roads.edges.length,
+    lots: model.lots.length,
+    water: model.water.length,
+    traffic: model.traffic.length,
+    massing: model.massing.length,
+    markers: 0,
+    trees,
+  });
+}
+
+export function cityExtent(model: CitySceneModel): { cx: number; cz: number; span: number } {
+  if (!model.districts.length) return { cx: 24, cz: 8, span: 80 };
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxZ = -Infinity;
+  for (const d of model.districts) {
+    minX = Math.min(minX, d.x);
+    minZ = Math.min(minZ, d.z);
+    maxX = Math.max(maxX, d.x + d.w);
+    maxZ = Math.max(maxZ, d.z + d.d);
+  }
+  const span = Math.max(maxX - minX, maxZ - minZ, 16);
+  return { cx: (minX + maxX) / 2, cz: (minZ + maxZ) / 2, span };
+}

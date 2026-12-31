@@ -11,18 +11,35 @@ vi.mock("@react-three/fiber", () => ({
   },
   useThree: (
     sel?: (state: {
-      camera: { position: { length: () => number } };
+      camera: {
+        position: { x: number; y: number; z: number; length: () => number; set: () => void };
+        lookAt: () => void;
+        updateProjectionMatrix: () => void;
+        isOrthographicCamera: boolean;
+        zoom: number;
+      };
       gl: {
+        info: { render: { calls: number } };
         shadowMap: { enabled: boolean; type: number };
-        setRenderTarget?: (target: unknown) => void;
+        debug: Record<string, unknown>;
       };
       scene: object;
       size: { width: number; height: number };
     }) => unknown,
   ) => {
     const state = {
-      camera: { position: { length: () => 40 } },
-      gl: { shadowMap: { enabled: false, type: 0 } },
+      camera: {
+        position: { x: 24, y: 40, z: 8, length: () => 40, set: () => undefined },
+        lookAt: () => undefined,
+        updateProjectionMatrix: () => undefined,
+        isOrthographicCamera: true,
+        zoom: 14,
+      },
+      gl: {
+        info: { render: { calls: 8 } },
+        shadowMap: { enabled: false, type: 0 },
+        debug: {},
+      },
       scene: {},
       size: { width: 320, height: 180 },
     };
@@ -34,6 +51,8 @@ vi.mock("../../state/clientLogger", () => ({
   logSceneInitialized: vi.fn().mockResolvedValue(undefined),
   logEffectsInitialized: vi.fn().mockResolvedValue(undefined),
   logShaderError: vi.fn().mockResolvedValue(undefined),
+  logQualitySteppedDown: vi.fn().mockResolvedValue(undefined),
+  logBenchmarkSampled: vi.fn().mockResolvedValue(undefined),
 }));
 
 import { logEffectsInitialized } from "../../state/clientLogger";
