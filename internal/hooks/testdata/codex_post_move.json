@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "PostToolUse",
+  "session_id": "codex_sess_3",
+  "cwd": "/city",
+  "tool_name": "apply_patch",
+  "tool_input": {
+    "patch": "*** Begin Patch\n*** Update File: a/old.go\n*** Move to: b/new.go\n*** End Patch\n"
+  }
+}

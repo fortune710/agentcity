@@ -65,9 +65,16 @@ func NewNormalizer(opts Options) *Normalizer {
 	return n
 }
 
-// DefaultNormalizer registers built-in adapters (stub + portable).
+// DefaultNormalizer registers built-in adapters (stub, portable, claude, codex, antigravity, cursor).
 func DefaultNormalizer(opts Options) *Normalizer {
-	builtins := []Adapter{StubAdapter{}, PortableAdapter{}, ClaudeAdapter{}}
+	builtins := []Adapter{
+		StubAdapter{},
+		PortableAdapter{},
+		ClaudeAdapter{},
+		CodexAdapter{},
+		AntigravityAdapter{},
+		CursorAdapter{},
+	}
 	opts.Adapters = append(builtins, opts.Adapters...)
 	return NewNormalizer(opts)
 }
@@ -243,7 +250,7 @@ func isBashTool(tool string) bool {
 }
 
 func isEditTool(tool string) bool {
-	switch tool {
+	switch strings.ToLower(tool) {
 	case "edit", "write", "delete", "multiedit", "create", "strreplace", "apply_patch",
 		"write_to_file", "replace_file_content", "file.modify":
 		return true

@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "ag_sess_1",
+  "cwd": "/city",
+  "tool_name": "write_to_file",
+  "tool_input": {
+    "TargetFile": "internal/hooks/antigravity.go"
+  }
+}

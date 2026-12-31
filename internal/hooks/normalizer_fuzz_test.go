@@ -20,6 +20,27 @@ func FuzzNormalizeHookPayload(f *testing.F) {
 			return
 		}
 		_, _, _ = n.Normalize(AgentStub, raw)
+		_, _, _ = n.Normalize(AgentCodex, raw)
+		_, _, _ = n.Normalize(AgentAntigravity, raw)
+		_, _, _ = n.Normalize(AgentCursor, raw)
 		_, _, _ = n.Normalize("unknown", raw)
+	})
+}
+
+func FuzzCodexApplyPatch(f *testing.F) {
+	f.Add("*** Update File: a.go\n")
+	f.Add("*** Add File: b.go\n+package b\n")
+	f.Add("*** Delete File: c.go\n")
+	f.Add("*** Update File: old.go\n*** Move to: new.go\n")
+	f.Add("")
+	f.Add("not a patch")
+	f.Add("*** Update File:\n*** Move to:\n")
+	f.Fuzz(func(t *testing.T, patch string) {
+		files := ParseApplyPatch(patch)
+		for _, file := range files {
+			if file.Path == "" && file.MoveTo != "" {
+				t.Fatalf("move target without path: %+v", file)
+			}
+		}
 	})
 }
