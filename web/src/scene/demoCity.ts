@@ -1,6 +1,10 @@
 /** Rich bundled demo city for Miniature Metropolis recording / ?demo=1. */
 
-import type { CitySnapshotInput, SceneBuildingInput, SceneDistrictInput } from "./webgl2/sceneModel";
+import type {
+  CitySnapshotInput,
+  SceneBuildingInput,
+  SceneDistrictInput,
+} from "./webgl2/sceneModel";
 
 const LANGS = ["go", "ts", "tsx", "py", "rs", "sql", "md", "json"] as const;
 const TIERS = ["house", "house", "midrise", "midrise", "tower", "house"] as const;
