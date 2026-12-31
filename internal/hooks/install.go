@@ -58,7 +58,15 @@ func planProjectHooks(root string) ([]pendingConfig, error) {
 		if err == nil && !info.IsDir() {
 			return nil, fmt.Errorf("%s is not a directory", dir)
 		}
-		if os.IsNotExist(err) {
+		detected := err == nil && cfg.dir != ".agents"
+		if cfg.dir == ".agents" && err == nil {
+			if _, configErr := os.Lstat(filepath.Join(dir, cfg.file)); configErr == nil {
+				detected = true
+			} else if !os.IsNotExist(configErr) {
+				return nil, fmt.Errorf("check %s: %w", dir, configErr)
+			}
+		}
+		if !detected {
 			if _, err := exec.LookPath(cfg.executable); err != nil {
 				continue
 			}
@@ -71,6 +79,7 @@ func planProjectHooks(root string) ([]pendingConfig, error) {
 		if statErr == nil && !fileInfo.Mode().IsRegular() {
 			return nil, fmt.Errorf("%s is not a regular file", path)
 		}
+		// #nosec G304 -- path is a fixed agent config beneath the user's selected project.
 		existing, err := os.ReadFile(path)
 		if err != nil && !os.IsNotExist(err) {
 			return nil, fmt.Errorf("read %s: %w", path, err)

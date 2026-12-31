@@ -91,3 +91,12 @@ func TestInstallProjectHooksRejectsSymlinkDirectory(t *testing.T) {
 	_, err := os.Stat(filepath.Join(external, "hooks.json"))
 	require.True(t, os.IsNotExist(err))
 }
+
+func TestGenericAgentsDirectoryAloneDoesNotDetectAntigravity(t *testing.T) {
+	t.Setenv("PATH", "")
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, ".agents"), 0o755))
+	require.NoError(t, InstallProjectHooks(root))
+	_, err := os.Stat(filepath.Join(root, ".agents", "hooks.json"))
+	require.True(t, os.IsNotExist(err))
+}
