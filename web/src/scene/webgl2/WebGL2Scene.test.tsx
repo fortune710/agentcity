@@ -7,16 +7,36 @@ vi.mock("@react-three/fiber", () => ({
     <div data-testid="r3f-canvas">{children}</div>
   ),
   useFrame: (cb: (state: unknown, dt: number) => void) => {
-    cb({}, 0.016);
+    cb({ clock: { elapsedTime: 0.016 } }, 0.016);
   },
-  useThree: (sel: (state: { camera: { position: { length: () => number } } }) => unknown) =>
-    sel({ camera: { position: { length: () => 40 } } }),
+  useThree: (
+    sel?: (state: {
+      camera: { position: { length: () => number } };
+      gl: {
+        shadowMap: { enabled: boolean; type: number };
+        setRenderTarget?: (target: unknown) => void;
+      };
+      scene: object;
+      size: { width: number; height: number };
+    }) => unknown,
+  ) => {
+    const state = {
+      camera: { position: { length: () => 40 } },
+      gl: { shadowMap: { enabled: false, type: 0 } },
+      scene: {},
+      size: { width: 320, height: 180 },
+    };
+    return typeof sel === "function" ? sel(state) : state;
+  },
 }));
 
 vi.mock("../../state/clientLogger", () => ({
   logSceneInitialized: vi.fn().mockResolvedValue(undefined),
+  logEffectsInitialized: vi.fn().mockResolvedValue(undefined),
+  logShaderError: vi.fn().mockResolvedValue(undefined),
 }));
 
+import { logEffectsInitialized } from "../../state/clientLogger";
 import { WebGL2Scene } from "./WebGL2Scene";
 
 describe("WebGL2Scene", () => {
@@ -31,5 +51,20 @@ describe("WebGL2Scene", () => {
       />,
     );
     expect(screen.getByTestId("r3f-canvas")).toBeInTheDocument();
+  });
+
+  it("emits renderer.effects_initialized after the WebGL 2.0 effects mount", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 202 }));
+    render(<WebGL2Scene snapshot={DEMO_CITY_SNAPSHOT} />);
+    await vi.waitFor(() => {
+      expect(logEffectsInitialized).toHaveBeenCalled();
+    });
+    const fields = vi.mocked(logEffectsInitialized).mock.calls[0]?.[0];
+    expect(fields?.renderer).toBe("webgl2");
+    expect(fields?.tilt_shift).toBe(true);
+    expect(fields?.soft_shadows).toBe(true);
+    expect(fields?.water).toBe(true);
+    expect(fields?.particles).toBe(true);
+    expect(typeof fields?.particle_cap).toBe("number");
   });
 });

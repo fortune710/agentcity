@@ -22,6 +22,7 @@ describe("facadeMaterial", () => {
     expect(FACADE_FRAGMENT_SHADER).toMatch(/floor/i);
     expect(FACADE_FRAGMENT_SHADER).toMatch(/spandrel/i);
     expect(FACADE_FRAGMENT_SHADER).toMatch(/tint/i);
+    expect(FACADE_FRAGMENT_SHADER).toMatch(/crevice|crease/i);
   });
 
   it("declares every shader macro it references", () => {

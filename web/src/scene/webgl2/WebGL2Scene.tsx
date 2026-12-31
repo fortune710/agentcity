@@ -4,10 +4,23 @@ import { BoxGeometry, InstancedBufferAttribute, Matrix4, type InstancedMesh } fr
 import { buildingIdFromInstance } from "../picking";
 import { shouldUseDistrictLOD } from "../districtLOD";
 import { resolveTestVisual, type TestVisual } from "../testEffects";
-import { logSceneInitialized } from "../../state/clientLogger";
+import {
+  logEffectsInitialized,
+  logSceneInitialized,
+  logShaderError,
+} from "../../state/clientLogger";
 import { createFacadeMaterial, hexToRgb } from "./facadeMaterial";
+import { reducedEffectsFromQuery, totalParticleCap, weatherFromQuery } from "./particlePools";
 import { buildCitySceneModel, type CitySnapshotInput, type SceneBuilding } from "./sceneModel";
 import { createTrafficUpdater } from "./trafficUpdater";
+import {
+  ContactShadows,
+  ShaderWater,
+  SunLight,
+  TestParticles,
+  TiltShiftRig,
+  WeatherParticles,
+} from "./WebGL2Effects";
 
 const dummy = new Matrix4();
 
@@ -23,9 +36,24 @@ export interface WebGL2SceneProps {
   onPick?: (buildingId: string) => void;
 }
 
+const DEMO_TEST_STATES: Record<string, BuildingTestState> = {
+  b_go_main: { status: "fail", previous: "pass", staleSinceEdit: false },
+  b_ts_app: { status: "pass", previous: "fail", staleSinceEdit: false },
+  b_rs_eng: { status: "pass", previous: null, staleSinceEdit: false },
+};
+
 export function WebGL2Scene({ snapshot, tests, onPick }: WebGL2SceneProps) {
   const started = useRef(performance.now());
   const model = useMemo(() => buildCitySceneModel(snapshot), [snapshot]);
+  const search = typeof window === "undefined" ? "" : window.location.search;
+  const weather = weatherFromQuery(search);
+  const reducedEffects = reducedEffectsFromQuery(search);
+  const visualTests = useMemo(() => {
+    const incoming = tests ?? {};
+    if (Object.keys(incoming).length > 0) return incoming;
+    if (model.cityId === "cty_demo") return DEMO_TEST_STATES;
+    return incoming;
+  }, [model.cityId, tests]);
 
   useEffect(() => {
     if (!snapshot.cityId && model.buildings.length === 0) return;
@@ -35,29 +63,54 @@ export function WebGL2Scene({ snapshot, tests, onPick }: WebGL2SceneProps) {
       building_count: model.buildings.length,
       duration_ms: Math.round(performance.now() - started.current),
     });
-  }, [model, snapshot.cityId]);
+    void logEffectsInitialized({
+      renderer: "webgl2",
+      particle_cap: totalParticleCap(reducedEffects),
+      reduced_effects: reducedEffects,
+      tilt_shift: true,
+      contact_shadows: true,
+      soft_shadows: true,
+      water: true,
+      particles: true,
+    });
+  }, [model, reducedEffects, snapshot.cityId]);
 
   return (
     <Canvas
       orthographic
       camera={{ position: [58, 52, 58], zoom: 14, near: 0.1, far: 2000 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
-      shadows
+      shadows="soft"
       style={{ width: "100%", height: "100%", background: "#8eb6c9" }}
       data-testid="webgl2-canvas"
-      onCreated={({ camera }) => {
+      onCreated={({ camera, gl }) => {
         camera.lookAt(24, 0, 8);
+        gl.shadowMap.enabled = true;
+        gl.debug.onShaderError = () => {
+          void logShaderError({
+            renderer: "webgl2",
+            shader: "webgl2",
+            message: "shader compile failed",
+          });
+        };
       }}
     >
       <color attach="background" args={["#8eb6c9"]} />
       <ambientLight intensity={0.4} />
-      <directionalLight position={[40, 80, 20]} intensity={1.15} castShadow />
+      <SunLight model={model} reducedEffects={reducedEffects} />
       <hemisphereLight args={["#dcecf8", "#4a6d7c", 0.35]} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow position={[24, -0.05, 10]}>
         <planeGeometry args={[220, 220]} />
         <meshStandardMaterial color="#6b8f71" />
       </mesh>
-      <CityMeshes model={model} tests={tests ?? {}} onPick={onPick} />
+      <CityMeshes
+        model={model}
+        tests={visualTests}
+        weather={weather}
+        reducedEffects={reducedEffects}
+        onPick={onPick}
+      />
+      <TiltShiftRig reducedEffects={reducedEffects} />
     </Canvas>
   );
 }
@@ -65,10 +118,14 @@ export function WebGL2Scene({ snapshot, tests, onPick }: WebGL2SceneProps) {
 function CityMeshes({
   model,
   tests,
+  weather,
+  reducedEffects,
   onPick,
 }: {
   model: ReturnType<typeof buildCitySceneModel>;
   tests: Record<string, BuildingTestState>;
+  weather: ReturnType<typeof weatherFromQuery>;
+  reducedEffects: boolean;
   onPick?: (buildingId: string) => void;
 }) {
   const camera = useThree((s) => s.camera);
@@ -82,8 +139,11 @@ function CityMeshes({
   return (
     <group>
       <Roads model={model} />
-      <Water model={model} />
+      <ShaderWater model={model} />
+      <ContactShadows buildings={model.buildings} />
       <Lots model={model} />
+      <WeatherParticles model={model} weather={weather} reducedEffects={reducedEffects} />
+      <TestParticles model={model} tests={tests} reducedEffects={reducedEffects} />
       {lod ? (
         <DistrictMassing model={model} />
       ) : (
@@ -240,23 +300,6 @@ function Roads({ model }: { model: ReturnType<typeof buildCitySceneModel> }) {
           </mesh>
         );
       })}
-    </group>
-  );
-}
-
-function Water({ model }: { model: ReturnType<typeof buildCitySceneModel> }) {
-  return (
-    <group>
-      {model.water.map((plane) => (
-        <mesh
-          key={`${String(plane.x)}:${String(plane.z)}:${String(plane.w)}`}
-          rotation={[-Math.PI / 2, 0, 0]}
-          position={[plane.x + plane.w / 2, 0.02, plane.z + plane.d / 2]}
-        >
-          <planeGeometry args={[plane.w, plane.d]} />
-          <meshStandardMaterial color="#3b82a0" transparent opacity={0.85} />
-        </mesh>
-      ))}
     </group>
   );
 }

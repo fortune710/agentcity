@@ -7,6 +7,29 @@ export interface SceneInitializedFields {
   duration_ms: number;
 }
 
+export interface EffectsInitializedFields {
+  renderer: "webgl2";
+  particle_cap: number;
+  reduced_effects: boolean;
+  tilt_shift: boolean;
+  contact_shadows: boolean;
+  soft_shadows: boolean;
+  water: boolean;
+  particles: boolean;
+}
+
+export interface ShaderErrorFields {
+  renderer: "webgl2";
+  shader: string;
+  message: string;
+}
+
+export interface RendererSelectionFields {
+  renderer: "webgpu" | "webgl2";
+  reason: string;
+  duration_ms: number;
+}
+
 let sessionId: string | null = null;
 
 export function resetClientLogger(): void {
@@ -56,11 +79,15 @@ export async function postClientLog(payload: Record<string, unknown>): Promise<v
   }
 }
 
+function browserId(): string {
+  return detectBrowser(typeof navigator === "undefined" ? "" : navigator.userAgent);
+}
+
 export async function logSceneInitialized(fields: SceneInitializedFields): Promise<void> {
   const payload = {
     event: "renderer.scene_initialized",
     renderer: fields.renderer,
-    browser: detectBrowser(typeof navigator === "undefined" ? "" : navigator.userAgent),
+    browser: browserId(),
     session_id: getSessionId(),
     city_id: fields.city_id,
     building_count: fields.building_count,
@@ -70,12 +97,6 @@ export async function logSceneInitialized(fields: SceneInitializedFields): Promi
   await postClientLog(payload);
 }
 
-export interface RendererSelectionFields {
-  renderer: "webgpu" | "webgl2";
-  reason: string;
-  duration_ms: number;
-}
-
 function rendererSelectionPayload(
   event: "renderer.selected" | "renderer.fallback_triggered",
   fields: RendererSelectionFields,
@@ -83,7 +104,7 @@ function rendererSelectionPayload(
   return {
     event,
     renderer: fields.renderer,
-    browser: detectBrowser(typeof navigator === "undefined" ? "" : navigator.userAgent),
+    browser: browserId(),
     reason: fields.reason,
     session_id: getSessionId(),
     duration_ms: fields.duration_ms,
@@ -99,5 +120,36 @@ export async function logRendererSelected(fields: RendererSelectionFields): Prom
 export async function logRendererFallbackTriggered(fields: RendererSelectionFields): Promise<void> {
   const payload = rendererSelectionPayload("renderer.fallback_triggered", fields);
   logger.warn("renderer.fallback_triggered", payload);
+  await postClientLog(payload);
+}
+
+export async function logEffectsInitialized(fields: EffectsInitializedFields): Promise<void> {
+  const payload = {
+    event: "renderer.effects_initialized",
+    renderer: fields.renderer,
+    browser: browserId(),
+    session_id: getSessionId(),
+    particle_cap: fields.particle_cap,
+    reduced_effects: fields.reduced_effects,
+    tilt_shift: fields.tilt_shift,
+    contact_shadows: fields.contact_shadows,
+    soft_shadows: fields.soft_shadows,
+    water: fields.water,
+    particles: fields.particles,
+  };
+  logger.info("renderer.effects_initialized", payload);
+  await postClientLog(payload);
+}
+
+export async function logShaderError(fields: ShaderErrorFields): Promise<void> {
+  const payload = {
+    event: "renderer.shader_error",
+    renderer: fields.renderer,
+    browser: browserId(),
+    session_id: getSessionId(),
+    shader: fields.shader,
+    message: fields.message,
+  };
+  logger.error("renderer.shader_error", payload);
   await postClientLog(payload);
 }
