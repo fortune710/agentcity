@@ -30,6 +30,11 @@ interface FrameSample {
   rendererName: string;
 }
 
+interface BuildingUpdatedPayload {
+  buildingId?: string;
+  newLoc?: number;
+}
+
 function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("pageerror", (err) => {
@@ -55,54 +60,127 @@ async function waitForCity(page: Page): Promise<void> {
   await expect(page.locator(".viewport")).toHaveAttribute("data-renderer", "webgl2");
 }
 
+async function waitForSizedCanvas(page: Page): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const box = await page.locator("canvas").boundingBox();
+        return Math.min(box?.width ?? 0, box?.height ?? 0);
+      },
+      { timeout: 10_000 },
+    )
+    .toBeGreaterThan(100);
+}
+
 async function sampleFrames(page: Page): Promise<FrameSample> {
   return page.evaluate(async () => {
     const canvas = document.querySelector("canvas");
     const gl = canvas?.getContext("webgl2") ?? canvas?.getContext("webgl");
     const dbg = gl?.getExtension("WEBGL_debug_renderer_info");
     const rendererName = dbg && gl ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : "";
-    const started = performance.now();
-    let frames = 0;
-    await new Promise<void>((resolve) => {
-      const tick = (now: number) => {
-        frames += 1;
-        if (now - started >= 2000) {
-          resolve();
-          return;
-        }
-        requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    });
-    const elapsed = Math.max(1, performance.now() - started);
-    const drawCalls =
+    const readDraws = () =>
       typeof window.__AGENTCITY_E2E_DRAW_CALLS__ === "function"
         ? window.__AGENTCITY_E2E_DRAW_CALLS__()
         : 0;
+    const readFrames = () =>
+      typeof window.__AGENTCITY_E2E_FRAME_COUNT__ === "function"
+        ? window.__AGENTCITY_E2E_FRAME_COUNT__()
+        : 0;
+    const drawsBefore = readDraws();
+    const framesBefore = readFrames();
+    const started = performance.now();
+    await new Promise<void>((resolve) => {
+      window.setTimeout(() => {
+        resolve();
+      }, 2000);
+    });
+    const elapsed = Math.max(1, performance.now() - started);
+    const drawDelta = Math.max(0, readDraws() - drawsBefore);
+    const frameDelta = Math.max(0, readFrames() - framesBefore);
     return {
-      fps: (frames * 1000) / elapsed,
-      drawCalls,
+      fps: (frameDelta * 1000) / elapsed,
+      drawCalls: drawDelta,
       rendererName,
     };
   });
 }
 
+function waitForBuildingUpdated(
+  page: Page,
+  buildingId: string,
+  previousLoc: number,
+): Promise<BuildingUpdatedPayload> {
+  return page.evaluate(
+    ({ id, prevLoc }) =>
+      new Promise<BuildingUpdatedPayload>((resolve, reject) => {
+        const sockets = window.__AGENTCITY_E2E_SOCKETS__ ?? [];
+        const sock = sockets[sockets.length - 1];
+        if (!sock) {
+          reject(new Error("no tracked websocket for building.updated"));
+          return;
+        }
+        let timer = 0;
+        const onMessage = (ev: MessageEvent) => {
+          try {
+            const env = JSON.parse(String(ev.data)) as {
+              type?: string;
+              payload?: BuildingUpdatedPayload;
+            };
+            if (env.type !== "building.updated") return;
+            const payload = env.payload ?? {};
+            if (payload.buildingId !== id) return;
+            if (typeof payload.newLoc !== "number" || payload.newLoc === prevLoc) return;
+            window.clearTimeout(timer);
+            sock.removeEventListener("message", onMessage);
+            resolve(payload);
+          } catch {
+            /* ignore malformed */
+          }
+        };
+        timer = window.setTimeout(() => {
+          sock.removeEventListener("message", onMessage);
+          reject(new Error(`timed out waiting for building.updated ${id}`));
+        }, 15_000);
+        sock.addEventListener("message", onMessage);
+      }),
+    { id: buildingId, prevLoc: previousLoc },
+  );
+}
+
 test.use({
   launchOptions: {
-    args: ["--disable-unsafe-webgpu", "--use-gl=angle", "--use-angle=swiftshader"],
+    // Chromium's --disable-unsafe-webgpu is ineffective in current builds; hide navigator.gpu instead.
+    args: ["--use-gl=angle", "--use-angle=swiftshader"],
   },
 });
 
 test.describe("WebGL 2.0 fallback with WebGPU disabled", () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
-      const counts = { calls: 0 };
+      Object.defineProperty(Navigator.prototype, "gpu", {
+        configurable: true,
+        get() {
+          return undefined;
+        },
+      });
+
+      const counts = { calls: 0, frames: 0, countedThisFrame: false };
+      const markFrame = () => {
+        counts.countedThisFrame = false;
+        requestAnimationFrame(markFrame);
+      };
+      requestAnimationFrame(markFrame);
+
       const wrap = (proto: object, name: string) => {
         const target = proto as Record<string, unknown>;
         const original = target[name];
         if (typeof original !== "function") return;
         target[name] = function wrapped(this: unknown, ...args: unknown[]) {
           counts.calls += 1;
+          if (!counts.countedThisFrame) {
+            counts.frames += 1;
+            counts.countedThisFrame = true;
+          }
           return (original as (...inner: unknown[]) => unknown).apply(this, args);
         };
       };
@@ -111,6 +189,17 @@ test.describe("WebGL 2.0 fallback with WebGPU disabled", () => {
       wrap(WebGL2RenderingContext.prototype, "drawArraysInstanced");
       wrap(WebGL2RenderingContext.prototype, "drawElementsInstanced");
       window.__AGENTCITY_E2E_DRAW_CALLS__ = () => counts.calls;
+      window.__AGENTCITY_E2E_FRAME_COUNT__ = () => counts.frames;
+
+      const OriginalWebSocket = window.WebSocket;
+      const tracked: WebSocket[] = [];
+      window.__AGENTCITY_E2E_SOCKETS__ = tracked;
+      window.WebSocket = class extends OriginalWebSocket {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(url, protocols);
+          tracked.push(this);
+        }
+      };
     });
   });
 
@@ -156,8 +245,6 @@ test.describe("WebGL 2.0 fallback with WebGPU disabled", () => {
       }
     });
     expect(webgpuUsable).toBe(false);
-
-    await page.waitForTimeout(750);
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
@@ -165,28 +252,34 @@ test.describe("WebGL 2.0 fallback with WebGPU disabled", () => {
     page,
   }) => {
     const errors = collectPageErrors(page);
+    const selected = page.waitForResponse(
+      (res) =>
+        res.url().includes("/api/client-logs") &&
+        res.request().method() === "POST" &&
+        (res.request().postData() ?? "").includes("renderer.selected"),
+      { timeout: 15_000 },
+    );
     await page.goto("/?weather=clear&reducedEffects=on");
     await waitForCity(page);
-    await page.waitForTimeout(500);
+    const response = await selected;
+    const payload = JSON.parse(response.request().postData() ?? "{}") as ClientLogPayload;
+    expect(payload.event).toBe("renderer.selected");
+    expect(payload.renderer).toBe("webgl2");
+    expect(payload.reason).toBe("webgpu_absent");
     expect(errors, errors.join("\n")).toEqual([]);
   });
 
   test("keeps a sized WebGL2 canvas attached to the demo city viewport", async ({ page }) => {
     await page.goto(`/?${QUERY}`);
     await waitForCity(page);
-    await page.waitForTimeout(500);
-    // Avoid pixel baselines — HUD chrome height and SwiftShader output differ across runners.
-    // Proof screenshots/video live in the PR artifacts instead.
-    const box = await page.locator("canvas").boundingBox();
-    expect(box?.width ?? 0).toBeGreaterThan(100);
-    expect(box?.height ?? 0).toBeGreaterThan(100);
+    await waitForSizedCanvas(page);
     await expect(page.locator(".viewport")).toHaveAttribute("data-renderer", "webgl2");
   });
 
   test("records a draw-call and FPS sample within the WebGL2 budget", async ({ page }) => {
     await page.goto(`/?${QUERY}`);
     await waitForCity(page);
-    await page.waitForTimeout(500);
+    await waitForSizedCanvas(page);
     const sample = await sampleFrames(page);
     expect(sample.fps).toBeGreaterThan(0);
     expect(sample.drawCalls).toBeGreaterThan(0);
@@ -208,8 +301,15 @@ test.describe("WebGL 2.0 fallback with WebGPU disabled", () => {
     const beforeCount = buildingCountFromHud(await hud.innerText());
 
     const cityJsonPath = path.join(CITY_ROOT, ".agentcity", "city.json");
-    const cityJson = JSON.parse(await readFile(cityJsonPath, "utf8")) as { cityId?: string };
+    const cityJson = JSON.parse(await readFile(cityJsonPath, "utf8")) as {
+      cityId?: string;
+      buildings?: Array<{ id: string; path?: string; loc?: number }>;
+    };
     expect(cityJson.cityId).toBe("cty_demo");
+    const mainBuilding = cityJson.buildings?.find((b) => b.path === "main.go");
+    expect(mainBuilding?.id).toBeTruthy();
+    const mainId = mainBuilding!.id;
+    const mainLoc = mainBuilding!.loc ?? 0;
 
     const extra = path.join(CITY_ROOT, `live_edit_${String(Date.now())}.go`);
     await writeFile(extra, "package demo\n\nfunc LiveEdit() {}\n", "utf8");
@@ -218,11 +318,13 @@ test.describe("WebGL 2.0 fallback with WebGPU disabled", () => {
       .toBeGreaterThan(beforeCount);
 
     const afterAdd = buildingCountFromHud(await hud.innerText());
+    const updated = waitForBuildingUpdated(page, mainId, mainLoc);
     await appendFile(path.join(CITY_ROOT, "main.go"), "\nfunc Edited() {}\n", "utf8");
+    const payload = await updated;
+    expect(payload.buildingId).toBe(mainId);
+    expect(payload.newLoc).not.toBe(mainLoc);
     // Same-file edit must not invent a new building.
-    await expect
-      .poll(async () => buildingCountFromHud(await hud.innerText()), { timeout: 10_000 })
-      .toBe(afterAdd);
+    expect(buildingCountFromHud(await hud.innerText())).toBe(afterAdd);
 
     await expect(page.locator("canvas")).toBeVisible();
     await expect(page.locator(".viewport")).toHaveAttribute("data-renderer", "webgl2");
@@ -232,5 +334,7 @@ test.describe("WebGL 2.0 fallback with WebGPU disabled", () => {
 declare global {
   interface Window {
     __AGENTCITY_E2E_DRAW_CALLS__?: () => number;
+    __AGENTCITY_E2E_FRAME_COUNT__?: () => number;
+    __AGENTCITY_E2E_SOCKETS__?: WebSocket[];
   }
 }

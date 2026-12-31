@@ -51,7 +51,8 @@ export default defineConfig({
           use: {
             ...devices["Desktop Chrome"],
             launchOptions: {
-              args: ["--disable-unsafe-webgpu", "--use-gl=angle", "--use-angle=swiftshader"],
+              // Hide navigator.gpu in the spec init script; Chromium's disable flag is ineffective.
+              args: ["--use-gl=angle", "--use-angle=swiftshader"],
             },
           },
         },
