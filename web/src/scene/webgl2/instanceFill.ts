@@ -143,8 +143,12 @@ export function cityViewFromCamera(x: number, z: number, radius: number): Aabb {
   return { minX: x - radius, minZ: z - radius, maxX: x + radius, maxZ: z + radius };
 }
 
-export function cityDrawCallEstimate(model: CitySceneModel): number {
+export function cityDrawCallEstimate(
+  model: CitySceneModel,
+  options: { contactShadows?: boolean } = {},
+): number {
   const trees = model.lots.filter((lot) => lot.kind === "trees" || lot.kind === "park").length;
+  const contactShadows = options.contactShadows !== false && model.buildings.length > 0;
   return estimateDrawCalls({
     buildings: model.buildings.length,
     roads: model.roads.edges.length,
@@ -154,7 +158,17 @@ export function cityDrawCallEstimate(model: CitySceneModel): number {
     massing: model.massing.length,
     markers: 0,
     trees,
+    contactShadows: contactShadows ? model.buildings.length : 0,
   });
+}
+
+export function shouldSkipBuildingMatrixFill(state: {
+  keepAll: boolean;
+  buildingsUnchanged: boolean;
+  cameraUnchanged: boolean;
+  alreadyFilled: boolean;
+}): boolean {
+  return state.keepAll && state.alreadyFilled && state.buildingsUnchanged && state.cameraUnchanged;
 }
 
 export function cityExtent(model: CitySceneModel): { cx: number; cz: number; span: number } {

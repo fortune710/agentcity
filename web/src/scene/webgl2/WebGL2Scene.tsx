@@ -52,13 +52,12 @@ import {
   fillRoadMatrices,
   fillTreeMatrices,
   fillWaterMatrices,
+  shouldSkipBuildingMatrixFill,
 } from "./instanceFill";
+import { readPerfDrawCalls } from "./sceneDrawCalls";
+import { resolveVisualTests, type BuildingTestState } from "./visualTests";
 
-export interface BuildingTestState {
-  status: "pass" | "fail" | "unknown";
-  previous: "pass" | "fail" | "unknown" | null;
-  staleSinceEdit: boolean;
-}
+export type { BuildingTestState };
 
 export interface WebGL2SceneProps {
   snapshot: CitySnapshotInput;
@@ -105,7 +104,7 @@ export function WebGL2Scene({ snapshot, tests, onPick, onQualityChange }: WebGL2
   const search = readSearch();
   const weather = weatherFromQuery(search);
   const reducedEffects = reducedEffectsFromQuery(search) || tier === "low";
-  const visualTests = useMemo(() => tests ?? {}, [tests]);
+  const visualTests = useMemo(() => resolveVisualTests(model.cityId, tests), [model.cityId, tests]);
 
   useEffect(() => {
     if (!snapshot.cityId && model.buildings.length === 0) return;
@@ -161,7 +160,11 @@ export function WebGL2Scene({ snapshot, tests, onPick, onQualityChange }: WebGL2
       <CameraRig framing={framing} />
       <color attach="background" args={["#8eb6c9"]} />
       <ambientLight intensity={0.4} />
-      <SunLight model={model} reducedEffects={reducedEffects} />
+      <SunLight
+        model={model}
+        reducedEffects={reducedEffects}
+        shadowMapSize={settings.shadowMapSize}
+      />
       <hemisphereLight args={["#dcecf8", "#4a6d7c", 0.35]} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow position={[extent.cx, -0.05, extent.cz]}>
         <planeGeometry
@@ -254,7 +257,10 @@ function CityMeshes({
 
     const instant = simulateFps ?? (dt > 0 ? 1 / dt : 60);
     fpsEma.current = fpsEma.current * 0.9 + instant * 0.1;
-    const drawCalls = gl.info.render.calls;
+    const drawCalls = readPerfDrawCalls({
+      tiltShiftEnabled: !reducedEffects,
+      fallback: gl.info.render.calls,
+    });
     const now = performance.now();
     void quality.sampleAndLog(fpsEma.current, now, {
       drawCalls,
@@ -331,6 +337,9 @@ function Buildings({
   const geometry = useMemo(() => new BoxGeometry(1, 1, 1), []);
   const ids = useMemo(() => model.buildings.map((b) => b.id), [model.buildings]);
   const camera = useThree((s) => s.camera);
+  const filledBuildings = useRef<SceneBuilding[] | null>(null);
+  const filledCamera = useRef({ x: Number.NaN, z: Number.NaN });
+  const filledOnce = useRef(false);
 
   useLayoutEffect(() => {
     const mesh = meshRef.current;
@@ -338,11 +347,25 @@ function Buildings({
     const visible = fillBuildingMatrices(mesh, model.buildings, null);
     onVisible(visible);
     writeFacadeAttributes(geometry, model.buildings);
+    filledBuildings.current = model.buildings;
+    filledOnce.current = true;
   }, [geometry, model.buildings, onVisible]);
 
   useFrame(() => {
     const mesh = meshRef.current;
     if (!mesh || typeof mesh.setMatrixAt !== "function") return;
+    const cameraUnchanged =
+      filledCamera.current.x === camera.position.x && filledCamera.current.z === camera.position.z;
+    if (
+      shouldSkipBuildingMatrixFill({
+        keepAll,
+        buildingsUnchanged: filledBuildings.current === model.buildings,
+        cameraUnchanged,
+        alreadyFilled: filledOnce.current,
+      })
+    ) {
+      return;
+    }
     const radius = Math.max(80, camera.position.length() * 1.4);
     const visible = fillBuildingMatrices(
       mesh,
@@ -350,6 +373,9 @@ function Buildings({
       keepAll ? null : cityViewFromCamera(camera.position.x, camera.position.z, radius),
     );
     onVisible(visible);
+    filledBuildings.current = model.buildings;
+    filledCamera.current = { x: camera.position.x, z: camera.position.z };
+    filledOnce.current = true;
   });
 
   useEffect(() => {

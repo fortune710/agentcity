@@ -12,6 +12,7 @@ import {
   fillRoadMatrices,
   fillTreeMatrices,
   fillWaterMatrices,
+  shouldSkipBuildingMatrixFill,
 } from "./instanceFill";
 import { MAX_DRAW_CALLS } from "./perfBudget";
 
@@ -52,7 +53,25 @@ describe("instanceFill", () => {
 
   it("keeps the 5,000-building fixture within the draw-call budget", () => {
     const model = buildCitySceneModel(createBenchmarkSnapshot());
-    expect(cityDrawCallEstimate(model)).toBeLessThanOrEqual(MAX_DRAW_CALLS);
+    const draws = cityDrawCallEstimate(model);
+    expect(draws).toBeLessThanOrEqual(MAX_DRAW_CALLS);
+    expect(draws).toBeGreaterThan(1);
+  });
+
+  it("counts instanced contact shadows as one batch instead of one draw per building", () => {
+    const model = buildCitySceneModel(createBenchmarkSnapshot());
+    expect(cityDrawCallEstimate(model)).toBeLessThan(40);
+    expect(cityDrawCallEstimate(model)).toBeLessThan(model.buildings.length);
+  });
+
+  it("includes instanced contact shadows in the 5k city draw-call estimate", () => {
+    const model = buildCitySceneModel(createBenchmarkSnapshot());
+    const draws = cityDrawCallEstimate(model);
+    expect(model.buildings.length).toBe(5000);
+    expect(draws).toBeGreaterThan(1);
+    expect(draws).toBeLessThanOrEqual(MAX_DRAW_CALLS);
+    const withoutShadows = cityDrawCallEstimate(model, { contactShadows: false });
+    expect(draws).toBe(withoutShadows + 1);
   });
 
   it("refreshes bounding spheres and lot colors after same-count layout moves", () => {
@@ -68,5 +87,40 @@ describe("instanceFill", () => {
       expect(mesh.instanceColor.getX(plaza)).toBeGreaterThan(0.7);
     }
     mesh.geometry.dispose();
+  });
+
+  it("skips benchmark building-matrix refills when buildings and camera are unchanged", () => {
+    expect(
+      shouldSkipBuildingMatrixFill({
+        keepAll: true,
+        buildingsUnchanged: true,
+        cameraUnchanged: true,
+        alreadyFilled: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldSkipBuildingMatrixFill({
+        keepAll: true,
+        buildingsUnchanged: false,
+        cameraUnchanged: true,
+        alreadyFilled: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldSkipBuildingMatrixFill({
+        keepAll: false,
+        buildingsUnchanged: true,
+        cameraUnchanged: true,
+        alreadyFilled: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldSkipBuildingMatrixFill({
+        keepAll: true,
+        buildingsUnchanged: true,
+        cameraUnchanged: true,
+        alreadyFilled: false,
+      }),
+    ).toBe(false);
   });
 });

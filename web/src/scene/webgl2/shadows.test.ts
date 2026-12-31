@@ -1,5 +1,6 @@
 import { PCFSoftShadowMap } from "three";
 import { describe, expect, it } from "vitest";
+import { settingsForTier } from "./perfBudget";
 import {
   DEFAULT_SHADOW_MAP_SIZE,
   WEBGL2_SHADOW_MAP_TYPE,
@@ -75,5 +76,53 @@ describe("shadows", () => {
     expect(shadow.mapSize.width).toBe(DEFAULT_SHADOW_MAP_SIZE);
     expect(shadow.camera.right).toBeGreaterThan(40);
     expect(shadow.bias).toBeLessThan(0);
+  });
+
+  it("applies the quality-tier shadow map size and drops a stale map", () => {
+    const disposed = { count: 0 };
+    const shadow = {
+      mapSize: {
+        width: 2048,
+        height: 2048,
+        set(w: number, h: number) {
+          this.width = w;
+          this.height = h;
+        },
+      },
+      map: {
+        dispose() {
+          disposed.count += 1;
+        },
+      },
+      camera: {
+        left: 0,
+        right: 0,
+        top: 0,
+        bottom: 0,
+        near: 0,
+        far: 0,
+        updateProjectionMatrix() {
+          return undefined;
+        },
+      },
+      bias: 0,
+      normalBias: 0,
+    };
+    const light = { castShadow: false, shadow };
+    const gl = { shadowMap: { enabled: false, type: 0 } };
+    configureSunShadows(
+      gl,
+      light,
+      { minX: 0, maxX: 40, minZ: 0, maxZ: 20, maxHeight: 16 },
+      false,
+      512,
+    );
+    expect(shadow.mapSize.width).toBe(512);
+    expect(shadow.mapSize.height).toBe(512);
+    expect(disposed.count).toBe(1);
+    expect(shadow.map).toBeNull();
+    expect(settingsForTier("high").shadowMapSize).toBe(2048);
+    expect(settingsForTier("medium").shadowMapSize).toBe(1024);
+    expect(settingsForTier("low").shadowMapSize).toBe(512);
   });
 });

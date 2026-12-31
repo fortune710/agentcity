@@ -7,9 +7,13 @@ import {
   STEP_UP_FPS,
   TARGET_FPS,
   clampDpr,
+  captureSceneDrawCalls,
   estimateDrawCalls,
   isWithinDrawBudget,
+  readSceneDrawCalls,
+  resetSceneDrawCalls,
   settingsForTier,
+  shouldRefillBuildingInstances,
   type QualityTier,
 } from "./perfBudget";
 
@@ -53,10 +57,38 @@ describe("perfBudget", () => {
       massing: 12,
       markers: 6,
       trees: 40,
+      contactShadows: 5000,
     });
     expect(draws).toBeLessThanOrEqual(MAX_DRAW_CALLS);
     expect(isWithinDrawBudget(draws)).toBe(true);
     expect(isWithinDrawBudget(MAX_DRAW_CALLS + 1)).toBe(false);
+  });
+
+  it("counts contact shadows as one instanced batch instead of one draw per building", () => {
+    const without = estimateDrawCalls({
+      buildings: 5000,
+      roads: 240,
+      lots: 80,
+      water: 4,
+      traffic: 80,
+      massing: 12,
+      markers: 6,
+      trees: 40,
+      contactShadows: 0,
+    });
+    const withShadows = estimateDrawCalls({
+      buildings: 5000,
+      roads: 240,
+      lots: 80,
+      water: 4,
+      traffic: 80,
+      massing: 12,
+      markers: 6,
+      trees: 40,
+      contactShadows: 5000,
+    });
+    expect(withShadows).toBe(without + 1);
+    expect(withShadows).toBeLessThanOrEqual(MAX_DRAW_CALLS);
   });
 
   it("rejects unknown quality tiers via exhaustive settings lookup", () => {
@@ -64,5 +96,37 @@ describe("perfBudget", () => {
     for (const tier of tiers) {
       expect(settingsForTier(tier).tier).toBe(tier);
     }
+  });
+
+  it("keeps the city-scene draw count after a later postprocess pass resets renderer info", () => {
+    resetSceneDrawCalls();
+    captureSceneDrawCalls(12);
+    expect(readSceneDrawCalls(1)).toBe(12);
+  });
+
+  it("skips rebuilding unchanged benchmark building instances", () => {
+    const buildings = [{ id: "a" }];
+    expect(
+      shouldRefillBuildingInstances({
+        buildings,
+        previousBuildings: buildings,
+        cameraX: 10,
+        cameraZ: 12,
+        previousCameraX: 10,
+        previousCameraZ: 12,
+        keepAll: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRefillBuildingInstances({
+        buildings,
+        previousBuildings: buildings,
+        cameraX: 14,
+        cameraZ: 12,
+        previousCameraX: 10,
+        previousCameraZ: 12,
+        keepAll: false,
+      }),
+    ).toBe(true);
   });
 });

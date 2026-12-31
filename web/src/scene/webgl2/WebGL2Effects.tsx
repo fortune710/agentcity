@@ -1,5 +1,5 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
   DoubleSide,
   Matrix4,
@@ -16,7 +16,8 @@ import {
   type ShaderMaterial,
 } from "three";
 import { resolveTestVisual } from "../testEffects";
-import { contactDecalForBuilding, createContactShadowMaterial } from "./contactShadows";
+import { createContactShadowMaterial, fillContactShadowMatrices } from "./contactShadows";
+import { captureSceneDrawCalls } from "./sceneDrawCalls";
 import {
   createParticlePool,
   testVisualParticleKinds,
@@ -50,43 +51,50 @@ function asShadowLight(value: unknown): ShadowLightLike | null {
 export function SunLight({
   model,
   reducedEffects,
+  shadowMapSize,
 }: {
   model: CitySceneModel;
   reducedEffects: boolean;
+  shadowMapSize: number;
 }) {
   const lightRef = useRef<DirectionalLight>(null);
   const gl = useThree((s) => s.gl);
   useEffect(() => {
     const light = asShadowLight(lightRef.current);
     if (!light) return;
-    configureSunShadows(gl, light, cityShadowBounds(model.buildings), reducedEffects);
-  }, [gl, model.buildings, reducedEffects]);
+    configureSunShadows(
+      gl,
+      light,
+      cityShadowBounds(model.buildings),
+      reducedEffects,
+      shadowMapSize,
+    );
+  }, [gl, model.buildings, reducedEffects, shadowMapSize]);
   return <directionalLight ref={lightRef} position={[40, 80, 20]} intensity={1.15} castShadow />;
 }
 
 export function ContactShadows({ buildings }: { buildings: SceneBuilding[] }) {
+  const meshRef = useRef<InstancedMesh>(null);
   const material = useMemo(() => createContactShadowMaterial(), []);
+  const geometry = useMemo(() => new PlaneGeometry(1, 1), []);
+  useLayoutEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh || typeof mesh.setMatrixAt !== "function") return;
+    fillContactShadowMatrices(mesh, buildings);
+  }, [buildings]);
   useEffect(() => {
     return () => {
       material.dispose();
+      geometry.dispose();
     };
-  }, [material]);
+  }, [geometry, material]);
+  if (!buildings.length) return null;
   return (
-    <group>
-      {buildings.map((b) => {
-        const decal = contactDecalForBuilding(b);
-        return (
-          <mesh
-            key={b.id}
-            rotation={[-Math.PI / 2, 0, 0]}
-            position={[decal.x, 0.035, decal.z]}
-            material={material}
-          >
-            <planeGeometry args={[decal.w, decal.d]} />
-          </mesh>
-        );
-      })}
-    </group>
+    <instancedMesh
+      ref={meshRef}
+      args={[geometry, material, Math.max(buildings.length, 1)]}
+      frustumCulled
+    />
   );
 }
 
@@ -339,6 +347,7 @@ export function TiltShiftRig({ reducedEffects }: { reducedEffects: boolean }) {
     setTexel(resources.blurV, texelX, texelY);
     gl.setRenderTarget(resources.sharp);
     gl.render(scene, camera);
+    captureSceneDrawCalls(gl.info.render.calls);
     blit(
       gl,
       resources.quadScene,

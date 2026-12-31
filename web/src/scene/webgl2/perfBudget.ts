@@ -28,6 +28,7 @@ export interface DrawCallCounts {
   massing: number;
   markers: number;
   trees: number;
+  contactShadows?: number;
 }
 
 const TIER_SETTINGS: Record<QualityTier, QualitySettings> = {
@@ -46,7 +47,7 @@ export function clampDpr(devicePixelRatio: number, maxDpr: number): number {
   return Math.min(raw, cap);
 }
 
-/** Instanced batches: ground + buildings + roads + lots + water + traffic + massing + markers + trees. */
+/** Instanced batches: ground + buildings + roads + lots + water + traffic + massing + markers + trees + contact shadows. */
 export function estimateDrawCalls(counts: DrawCallCounts): number {
   let draws = 1; // ground plane
   if (counts.buildings > 0) draws += 1;
@@ -57,7 +58,30 @@ export function estimateDrawCalls(counts: DrawCallCounts): number {
   if (counts.massing > 0) draws += 1;
   if (counts.markers > 0) draws += 1;
   if (counts.trees > 0) draws += 1;
+  if ((counts.contactShadows ?? 0) > 0) draws += 1;
   return draws;
+}
+
+export { captureSceneDrawCalls, readSceneDrawCalls, resetSceneDrawCalls } from "./sceneDrawCalls";
+
+export interface BuildingInstanceRefill {
+  buildings: readonly unknown[];
+  previousBuildings: readonly unknown[] | null;
+  cameraX: number;
+  cameraZ: number;
+  previousCameraX: number;
+  previousCameraZ: number;
+  keepAll: boolean;
+}
+
+/** Benchmark (`keepAll`) can skip matrix rebuilds when the city and camera are unchanged. */
+export function shouldRefillBuildingInstances(state: BuildingInstanceRefill): boolean {
+  if (!state.keepAll) return true;
+  if (state.previousBuildings !== state.buildings) return true;
+  if (state.cameraX !== state.previousCameraX || state.cameraZ !== state.previousCameraZ) {
+    return true;
+  }
+  return false;
 }
 
 export function isWithinDrawBudget(drawCalls: number): boolean {
