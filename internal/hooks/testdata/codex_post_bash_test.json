@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "PostToolUse",
+  "session_id": "codex_sess_4",
+  "cwd": "/city",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "go test ./internal/hooks/..."
+  }
+}

@@ -11,3 +11,18 @@ var AgentPluginHooksJSON []byte
 //
 //go:embed claude_settings.json
 var ClaudeSettingsJSON []byte
+
+// CodexHooksJSON is the Codex native fallback hooks template for init --hooks.
+//
+//go:embed codex_hooks.json
+var CodexHooksJSON []byte
+
+// AntigravityHooksJSON is the Antigravity native fallback hooks template for init --hooks.
+//
+//go:embed antigravity_hooks.json
+var AntigravityHooksJSON []byte
+
+// CursorHooksJSON is the Grok Build / Cursor version:1 hooks template for init --hooks.
+//
+//go:embed cursor_hooks.json
+var CursorHooksJSON []byte

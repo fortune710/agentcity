@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "matcher": "Write|Edit|Delete",
+        "command": "agentcity hook cursor"
+      }
+    ],
+    "afterFileEdit": [
+      {
+        "command": "agentcity hook cursor"
+      }
+    ],
+    "stop": [
+      {
+        "command": "agentcity hook cursor"
+      }
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "codex_sess_1",
+  "cwd": "/city",
+  "tool_name": "apply_patch",
+  "tool_input": {
+    "patch": "*** Begin Patch\n*** Update File: internal/hooks/codex.go\n@@\n-old\n+new\n*** End Patch\n"
+  }
+}
