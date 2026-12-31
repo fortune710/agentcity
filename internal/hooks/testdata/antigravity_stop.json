@@ -1,5 +1,5 @@
 {
-  "hook_event_name": "Stop",
-  "session_id": "ag_sess_3",
+  "hookEventName": "Stop",
+  "conversationId": "ag_sess_3",
   "cwd": "/city"
 }

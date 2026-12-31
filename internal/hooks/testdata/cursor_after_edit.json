@@ -1,7 +1,7 @@
 {
   "version": 1,
   "event": "afterFileEdit",
-  "session_id": "cursor_sess_2",
   "cwd": "/city",
-  "file_path": "README.md"
+  "file_path": "README.md",
+  "conversation_id": "cursor_sess_2"
 }

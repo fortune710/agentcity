@@ -35,6 +35,7 @@ func TestAntigravityContractFixtures(t *testing.T) {
 			require.Len(t, evs, 1)
 			assert.Equal(t, tc.wantType, evs[0].Type)
 			assert.Equal(t, AgentAntigravity, evs[0].Agent)
+			assert.NotEmpty(t, evs[0].SessionID)
 			if tc.wantFile != "" {
 				assert.Equal(t, tc.wantFile, evs[0].File)
 				assert.NotEmpty(t, evs[0].BuildingID)
@@ -67,7 +68,13 @@ func TestAntigravityPrefersTargetFile(t *testing.T) {
 func TestAntigravityHooksTemplateMatchesDisk(t *testing.T) {
 	require.NotEmpty(t, AntigravityHooksJSON)
 	assert.Contains(t, string(AntigravityHooksJSON), "agentcity hook antigravity")
-	assert.Contains(t, string(AntigravityHooksJSON), "write_to_file|replace_file_content")
+	assert.Contains(t, string(AntigravityHooksJSON), "write_file|edit_file|write_to_file|replace_file_content")
+	var cfg struct {
+		Hooks map[string][]map[string]any `json:"hooks"`
+	}
+	require.NoError(t, json.Unmarshal(AntigravityHooksJSON, &cfg))
+	require.Len(t, cfg.Hooks["Stop"], 1)
+	assert.Equal(t, "agentcity hook antigravity", cfg.Hooks["Stop"][0]["command"])
 
 	disk, err := os.ReadFile(filepath.Join("..", "..", "plugins", "native-fallbacks", "antigravity.hooks.json"))
 	require.NoError(t, err)

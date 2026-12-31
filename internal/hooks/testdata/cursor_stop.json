@@ -1,6 +1,6 @@
 {
   "version": 1,
   "event": "stop",
-  "session_id": "cursor_sess_3",
-  "cwd": "/city"
+  "cwd": "/city",
+  "conversation_id": "cursor_sess_3"
 }

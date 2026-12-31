@@ -18,14 +18,15 @@ type CursorAdapter struct{}
 func (CursorAdapter) Name() string { return AgentCursor }
 
 type cursorPayload struct {
-	Version       int    `json:"version"`
-	HookEventName string `json:"hook_event_name"`
-	Event         string `json:"event"`
-	SessionID     string `json:"session_id"`
-	Cwd           string `json:"cwd"`
-	ToolName      string `json:"tool_name"`
-	FilePath      string `json:"file_path"`
-	ToolInput     struct {
+	Version        int    `json:"version"`
+	HookEventName  string `json:"hook_event_name"`
+	Event          string `json:"event"`
+	SessionID      string `json:"session_id"`
+	ConversationID string `json:"conversation_id"`
+	Cwd            string `json:"cwd"`
+	ToolName       string `json:"tool_name"`
+	FilePath       string `json:"file_path"`
+	ToolInput      struct {
 		FilePath string `json:"file_path"`
 		Command  string `json:"command"`
 	} `json:"tool_input"`
@@ -52,9 +53,10 @@ func (CursorAdapter) Decode(raw json.RawMessage) ([]RawHint, error) {
 		event = "Stop"
 	}
 	file := firstNonEmpty(p.FilePath, p.ToolInput.FilePath)
+	session := firstNonEmpty(p.SessionID, p.ConversationID)
 	hint := RawHint{
 		HookEvent: event,
-		SessionID: p.SessionID,
+		SessionID: session,
 		Tool:      p.ToolName,
 		File:      file,
 		Command:   p.ToolInput.Command,
@@ -63,7 +65,7 @@ func (CursorAdapter) Decode(raw json.RawMessage) ([]RawHint, error) {
 	logging.L().Info("hook.cursor_normalized",
 		zap.String("event", "hook.cursor_normalized"),
 		zap.String("agent", AgentCursor),
-		zap.String("session_id", p.SessionID),
+		zap.String("session_id", session),
 		zap.String("tool", p.ToolName),
 		zap.Int64("duration_ms", time.Since(start).Milliseconds()),
 	)

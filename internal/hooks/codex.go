@@ -41,6 +41,9 @@ func (CodexAdapter) Decode(raw json.RawMessage) ([]RawHint, error) {
 		return nil, fmt.Errorf("codex decode: missing hook_event_name")
 	}
 	patch := firstNonEmpty(p.ToolInput.Patch, p.ToolInput.Input)
+	if strings.EqualFold(p.ToolName, "apply_patch") {
+		patch = firstNonEmpty(p.ToolInput.Command, patch)
+	}
 	files := ParseApplyPatch(patch)
 	if len(files) == 0 && p.ToolInput.FilePath != "" {
 		files = []patchFile{{Path: p.ToolInput.FilePath}}

@@ -1,9 +1,11 @@
 {
-  "hook_event_name": "PostToolUse",
-  "session_id": "ag_sess_2",
+  "hookEventName": "PostToolUse",
+  "conversationId": "ag_sess_2",
   "cwd": "/city",
-  "tool_name": "replace_file_content",
-  "tool_input": {
-    "file_path": "README.md"
+  "toolCall": {
+    "name": "edit_file",
+    "args": {
+      "Path": "README.md"
+    }
   }
 }

@@ -1,10 +1,10 @@
 {
   "version": 1,
   "hook_event_name": "preToolUse",
-  "session_id": "cursor_sess_1",
   "cwd": "/city",
   "tool_name": "Edit",
   "tool_input": {
     "file_path": "internal/hooks/cursor.go"
-  }
+  },
+  "conversation_id": "cursor_sess_1"
 }

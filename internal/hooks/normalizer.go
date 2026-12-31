@@ -252,7 +252,7 @@ func isBashTool(tool string) bool {
 func isEditTool(tool string) bool {
 	switch strings.ToLower(tool) {
 	case "edit", "write", "delete", "multiedit", "create", "strreplace", "apply_patch",
-		"write_to_file", "replace_file_content", "file.modify":
+		"write_to_file", "replace_file_content", "write_file", "edit_file", "file.modify":
 		return true
 	default:
 		return false

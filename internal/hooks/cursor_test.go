@@ -35,6 +35,7 @@ func TestCursorContractFixtures(t *testing.T) {
 			require.Len(t, evs, 1)
 			assert.Equal(t, tc.wantType, evs[0].Type)
 			assert.Equal(t, AgentCursor, evs[0].Agent)
+			assert.NotEmpty(t, evs[0].SessionID)
 			if tc.wantFile != "" {
 				assert.Equal(t, tc.wantFile, evs[0].File)
 				assert.NotEmpty(t, evs[0].BuildingID)

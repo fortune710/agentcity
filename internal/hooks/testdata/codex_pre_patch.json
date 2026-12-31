@@ -4,6 +4,6 @@
   "cwd": "/city",
   "tool_name": "apply_patch",
   "tool_input": {
-    "patch": "*** Begin Patch\n*** Update File: internal/hooks/codex.go\n@@\n-old\n+new\n*** End Patch\n"
+    "command": "*** Begin Patch\n*** Update File: internal/hooks/codex.go\n@@\n-old\n+new\n*** End Patch\n"
   }
 }
