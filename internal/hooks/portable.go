@@ -22,7 +22,7 @@ type portablePayload struct {
 	EventName     string          `json:"event_name"`
 	Event         string          `json:"event"`
 	SessionID     string          `json:"session_id"`
-	SessionId     string          `json:"sessionId"`
+	AltSessionID  string          `json:"sessionId"`
 	Cwd           string          `json:"cwd"`
 	ToolName      string          `json:"tool_name"`
 	Tool          string          `json:"tool"`
@@ -56,7 +56,7 @@ func (PortableAdapter) Decode(raw json.RawMessage) ([]RawHint, error) {
 	if event == "" {
 		return nil, fmt.Errorf("portable decode: missing hook event name")
 	}
-	session := firstNonEmpty(p.SessionID, p.SessionId)
+	session := firstNonEmpty(p.SessionID, p.AltSessionID)
 	tool := firstNonEmpty(p.ToolName, p.Tool)
 	cwd := p.Cwd
 

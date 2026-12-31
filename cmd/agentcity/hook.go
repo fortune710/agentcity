@@ -15,8 +15,10 @@ import (
 	"github.com/fortune710/agentcity/internal/logging"
 )
 
-const hookDefaultPort = 4747
-const hookTimeout = 200 * time.Millisecond
+const (
+	hookDefaultPort = 4747
+	hookTimeout     = 200 * time.Millisecond
+)
 
 var hookHTTPClient = &http.Client{
 	Timeout: hookTimeout,
