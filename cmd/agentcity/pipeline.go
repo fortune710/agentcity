@@ -92,12 +92,16 @@ func reconcileCity(c *city.City, files []scanner.File, fileMetrics map[string]me
 func snapshotFromCity(c *city.City, fileMetrics map[string]metrics.FileMetrics) protocol.CitySnapshot {
 	buildings := make([]protocol.SnapshotBuilding, 0, len(c.Buildings))
 	for _, b := range c.Buildings {
+		pos := protocol.SnapshotPos{X: b.Pos.X, Z: b.Pos.Z}
+		footprint := protocol.SnapshotFootprint{W: b.Footprint.W, D: b.Footprint.D}
 		sb := protocol.SnapshotBuilding{
 			ID:         b.ID,
 			DistrictID: b.DistrictID,
 			LotStatus:  b.LotStatus,
 			Language:   "text",
 			Tier:       "house",
+			Pos:        &pos,
+			Footprint:  &footprint,
 		}
 		if b.Path != nil {
 			sb.Path = *b.Path
@@ -109,5 +113,31 @@ func snapshotFromCity(c *city.City, fileMetrics map[string]metrics.FileMetrics) 
 		}
 		buildings = append(buildings, sb)
 	}
-	return protocol.CitySnapshot{Name: c.Name, Buildings: buildings}
+	districts := make([]protocol.SnapshotDistrict, 0, len(c.Districts))
+	for _, d := range c.Districts {
+		sd := protocol.SnapshotDistrict{
+			ID:   d.ID,
+			Path: d.Path,
+			Bounds: protocol.SnapshotBounds{
+				X: d.Bounds.X,
+				Z: d.Bounds.Z,
+				W: d.Bounds.W,
+				D: d.Bounds.D,
+			},
+		}
+		for _, lot := range d.SpareLots {
+			sd.SpareLots = append(sd.SpareLots, protocol.SnapshotBounds{
+				X: lot.X, Z: lot.Z, W: lot.W, D: lot.D,
+			})
+		}
+		districts = append(districts, sd)
+	}
+	grid := protocol.SnapshotGrid{Unit: c.Grid.Unit, RoadWidth: c.Grid.RoadWidth}
+	return protocol.CitySnapshot{
+		Name:      c.Name,
+		CityID:    c.CityID,
+		Grid:      &grid,
+		Districts: districts,
+		Buildings: buildings,
+	}
 }
