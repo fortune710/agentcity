@@ -5,6 +5,7 @@ import {
   ConeGeometry,
   InstancedBufferAttribute,
   Matrix4,
+  MeshStandardMaterial,
   PlaneGeometry,
   type InstancedMesh,
   type OrthographicCamera,
@@ -17,6 +18,12 @@ import {
   logSceneInitialized,
   logShaderError,
 } from "../../state/clientLogger";
+import {
+  ALL_PART_KINDS,
+  groupPartsByKind,
+  type BuildingPartInstance,
+  type PartKind,
+} from "../buildingParts";
 import { createFacadeMaterial, hexToRgb } from "./facadeMaterial";
 import { reducedEffectsFromQuery, totalParticleCap, weatherFromQuery } from "./particlePools";
 import { buildCitySceneModel, type CitySnapshotInput, type SceneBuilding } from "./sceneModel";
@@ -45,8 +52,7 @@ import {
 } from "./perfBudget";
 import {
   cityExtent,
-  cityViewFromCamera,
-  fillBuildingMatrices,
+  fillKitPartMatrices,
   fillLotMatrices,
   fillMassingMatrices,
   fillRoadMatrices,
@@ -319,11 +325,13 @@ function CityMeshes({
   );
 }
 
+const FACADE_PARTS: ReadonlySet<PartKind> = new Set(["story", "shopfront"]);
+
 function Buildings({
   model,
   tests,
   onPick,
-  keepAll,
+  keepAll: _keepAll,
   onVisible,
 }: {
   model: ReturnType<typeof buildCitySceneModel>;
@@ -332,58 +340,11 @@ function Buildings({
   keepAll: boolean;
   onVisible: (count: number) => void;
 }) {
-  const meshRef = useRef<InstancedMesh>(null);
-  const material = useMemo(() => createFacadeMaterial(), []);
-  const geometry = useMemo(() => new BoxGeometry(1, 1, 1), []);
-  const ids = useMemo(() => model.buildings.map((b) => b.id), [model.buildings]);
-  const camera = useThree((s) => s.camera);
-  const filledBuildings = useRef<SceneBuilding[] | null>(null);
-  const filledCamera = useRef({ x: Number.NaN, z: Number.NaN });
-  const filledOnce = useRef(false);
+  const groups = useMemo(() => groupPartsByKind(model.buildings), [model.buildings]);
 
   useLayoutEffect(() => {
-    const mesh = meshRef.current;
-    if (!mesh || typeof mesh.setMatrixAt !== "function") return;
-    const visible = fillBuildingMatrices(mesh, model.buildings, null);
-    onVisible(visible);
-    writeFacadeAttributes(geometry, model.buildings);
-    filledBuildings.current = model.buildings;
-    filledOnce.current = true;
-  }, [geometry, model.buildings, onVisible]);
-
-  useFrame(() => {
-    const mesh = meshRef.current;
-    if (!mesh || typeof mesh.setMatrixAt !== "function") return;
-    const cameraUnchanged =
-      filledCamera.current.x === camera.position.x && filledCamera.current.z === camera.position.z;
-    if (
-      shouldSkipBuildingMatrixFill({
-        keepAll,
-        buildingsUnchanged: filledBuildings.current === model.buildings,
-        cameraUnchanged,
-        alreadyFilled: filledOnce.current,
-      })
-    ) {
-      return;
-    }
-    const radius = Math.max(80, camera.position.length() * 1.4);
-    const visible = fillBuildingMatrices(
-      mesh,
-      model.buildings,
-      keepAll ? null : cityViewFromCamera(camera.position.x, camera.position.z, radius),
-    );
-    onVisible(visible);
-    filledBuildings.current = model.buildings;
-    filledCamera.current = { x: camera.position.x, z: camera.position.z };
-    filledOnce.current = true;
-  });
-
-  useEffect(() => {
-    return () => {
-      material.dispose();
-      geometry.dispose();
-    };
-  }, [geometry, material]);
+    onVisible(model.buildings.length);
+  }, [model.buildings.length, onVisible]);
 
   const markerBuildings = useMemo(
     () => model.buildings.filter((b) => visualFor(b.id, tests) !== "none"),
@@ -392,32 +353,92 @@ function Buildings({
 
   return (
     <group>
-      <instancedMesh
-        ref={meshRef}
-        args={[geometry, material, Math.max(model.buildings.length, 1)]}
-        castShadow
-        receiveShadow
-        frustumCulled
-        onClick={(ev: ThreeEvent<MouseEvent>) => {
-          const id = buildingIdFromInstance(ev.instanceId, ids);
-          if (id) onPick?.(id);
-        }}
-      />
+      {ALL_PART_KINDS.map((kind) => {
+        const parts = groups[kind];
+        if (!parts.length) return null;
+        return (
+          <KitPartMesh
+            key={kind}
+            kind={kind}
+            parts={parts}
+            pickIds={FACADE_PARTS.has(kind) ? parts.map((p) => p.buildingId) : undefined}
+            onPick={onPick}
+          />
+        );
+      })}
       <TestMarkers buildings={markerBuildings} tests={tests} />
     </group>
   );
 }
 
-function writeFacadeAttributes(geometry: BoxGeometry, buildings: SceneBuilding[]): void {
-  const tint = new Float32Array(buildings.length * 3);
-  const accent = new Float32Array(buildings.length * 3);
-  const floors = new Float32Array(buildings.length);
-  const rhythm = new Float32Array(buildings.length);
-  buildings.forEach((b, i) => {
-    tint.set(hexToRgb(b.facade.tint), i * 3);
-    accent.set(hexToRgb(b.facade.accent), i * 3);
-    floors[i] = b.facade.floors;
-    rhythm[i] = b.facade.windowRhythm;
+function KitPartMesh({
+  kind,
+  parts,
+  pickIds,
+  onPick,
+}: {
+  kind: PartKind;
+  parts: BuildingPartInstance[];
+  pickIds?: string[];
+  onPick?: (buildingId: string) => void;
+}) {
+  const meshRef = useRef<InstancedMesh>(null);
+  const boxGeo = useMemo(() => new BoxGeometry(1, 1, 1), []);
+  const coneGeo = useMemo(() => new ConeGeometry(0.55, 1, 8), []);
+  const facadeMat = useMemo(() => createFacadeMaterial(), []);
+  const stdMat = useMemo(
+    () => new MeshStandardMaterial({ color: "#ffffff", vertexColors: false }),
+    [],
+  );
+  const useFacade = FACADE_PARTS.has(kind);
+  const geometry = kind === "water_tower" ? coneGeo : boxGeo;
+  const material = useFacade ? facadeMat : stdMat;
+
+  useLayoutEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh || typeof mesh.setMatrixAt !== "function") return;
+    fillKitPartMatrices(mesh, parts, !useFacade);
+    if (useFacade) writePartFacadeAttributes(geometry as BoxGeometry, parts);
+  }, [geometry, parts, useFacade]);
+
+  useEffect(() => {
+    return () => {
+      if (kind === "water_tower") coneGeo.dispose();
+      else boxGeo.dispose();
+      if (useFacade) facadeMat.dispose();
+      else stdMat.dispose();
+    };
+  }, [boxGeo, coneGeo, facadeMat, kind, stdMat, useFacade]);
+
+  return (
+    <instancedMesh
+      ref={meshRef}
+      args={[geometry, material, Math.max(parts.length, 1)]}
+      castShadow
+      receiveShadow={kind === "plinth" || kind === "yard"}
+      frustumCulled
+      onClick={
+        pickIds
+          ? (ev: ThreeEvent<MouseEvent>) => {
+              const id = buildingIdFromInstance(ev.instanceId, pickIds);
+              if (id) onPick?.(id);
+            }
+          : undefined
+      }
+    />
+  );
+}
+
+function writePartFacadeAttributes(geometry: BoxGeometry, parts: BuildingPartInstance[]): void {
+  const tint = new Float32Array(parts.length * 3);
+  const accent = new Float32Array(parts.length * 3);
+  const floors = new Float32Array(parts.length);
+  const rhythm = new Float32Array(parts.length);
+  parts.forEach((p, i) => {
+    tint.set(hexToRgb(p.color), i * 3);
+    accent.set(hexToRgb(p.accent), i * 3);
+    floors[i] = p.floors;
+    rhythm[i] = p.rhythm;
   });
   geometry.setAttribute("instanceTint", new InstancedBufferAttribute(tint, 3));
   geometry.setAttribute("instanceAccent", new InstancedBufferAttribute(accent, 3));
