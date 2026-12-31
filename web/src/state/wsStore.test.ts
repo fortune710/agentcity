@@ -200,4 +200,35 @@ describe("wsStore", () => {
     });
     store.disconnect();
   });
+
+  it("records building.test and diff.response payloads", () => {
+    const store = createWsStore({
+      url: "ws://127.0.0.1:4747/ws",
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    });
+    store.connect();
+    latest().open();
+    latest().emit({
+      type: "city.snapshot",
+      seq: 1,
+      snapshotSeq: 1,
+      payload: { name: "demo", buildings: [{ id: "b_abc", language: "go", tier: "house" }] },
+    });
+    latest().emit({
+      type: "building.test",
+      seq: 2,
+      payload: { buildingId: "b_abc", status: "fail", previous: "pass" },
+    });
+    latest().emit({
+      type: "diff.response",
+      seq: 3,
+      payload: { buildingId: "b_abc", path: "main.go", preview: "package main" },
+    });
+    const state = store.getState();
+    expect(state.tests.b_abc?.status).toBe("fail");
+    expect(state.diff?.path).toBe("main.go");
+    store.clearDiff();
+    expect(store.getState().diff).toBeNull();
+    store.disconnect();
+  });
 });

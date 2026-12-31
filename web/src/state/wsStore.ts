@@ -1,10 +1,38 @@
+export interface SnapshotPos {
+  x: number;
+  z: number;
+}
+export interface SnapshotFootprint {
+  w: number;
+  d: number;
+}
 export interface SnapshotBuilding {
   id: string;
   path?: string;
+  districtId?: string;
   language: string;
   tier: string;
   loc?: number;
   lotStatus?: string;
+  pos?: SnapshotPos;
+  footprint?: SnapshotFootprint;
+}
+export interface SnapshotDistrict {
+  id: string;
+  path?: string;
+  bounds: { x: number; z: number; w: number; d: number };
+  spareLots?: { x: number; z: number; w: number; d: number }[];
+}
+export interface BuildingTestState {
+  status: "pass" | "fail" | "unknown";
+  previous: "pass" | "fail" | "unknown" | null;
+  staleSinceEdit: boolean;
+}
+export interface DiffState {
+  buildingId: string;
+  path: string;
+  preview?: string;
+  diff?: string;
 }
 export interface WsEnvelope {
   type: string;
@@ -17,8 +45,19 @@ export interface WsState {
   snapshotSeq: number;
   lastSeq: number;
   cityName: string;
+  cityId: string;
+  grid: { unit: number; roadWidth: number };
+  districts: SnapshotDistrict[];
   buildings: SnapshotBuilding[];
+  tests: Record<string, BuildingTestState>;
+  diff: DiffState | null;
 }
+
+function asStatus(value: unknown): "pass" | "fail" | "unknown" {
+  if (value === "pass" || value === "fail") return value;
+  return "unknown";
+}
+
 export function createWsStore(options: {
   url: string;
   WebSocketImpl?: typeof WebSocket;
@@ -35,7 +74,12 @@ export function createWsStore(options: {
     snapshotSeq: 0,
     lastSeq: 0,
     cityName: "",
+    cityId: "",
+    grid: { unit: 1, roadWidth: 2 },
+    districts: [],
     buildings: [],
+    tests: {},
+    diff: null,
   };
   const setState = (patch: Partial<WsState>) => {
     state = { ...state, ...patch };
@@ -45,12 +89,21 @@ export function createWsStore(options: {
   };
   const applyEvent = (env: WsEnvelope) => {
     if (env.type === "city.snapshot") {
-      const payload = (env.payload ?? {}) as { name?: string; buildings?: SnapshotBuilding[] };
+      const payload = (env.payload ?? {}) as {
+        name?: string;
+        cityId?: string;
+        grid?: { unit: number; roadWidth: number };
+        districts?: SnapshotDistrict[];
+        buildings?: SnapshotBuilding[];
+      };
       const snapshotSeq = env.snapshotSeq ?? env.seq ?? 0;
       setState({
         snapshotSeq,
         lastSeq: env.seq ?? snapshotSeq,
         cityName: payload.name ?? "",
+        cityId: payload.cityId ?? "",
+        grid: payload.grid ?? { unit: 1, roadWidth: 2 },
+        districts: payload.districts ?? [],
         buildings: payload.buildings ?? [],
       });
       return;
@@ -76,6 +129,41 @@ export function createWsStore(options: {
               }
             : b,
         ),
+      });
+      return;
+    }
+    if (env.type === "building.test") {
+      const p = env.payload as {
+        id?: string;
+        buildingId?: string;
+        status?: string;
+        previous?: string | null;
+        staleSinceEdit?: boolean;
+      };
+      const id = p.buildingId ?? p.id ?? "";
+      setState({
+        lastSeq: seq,
+        tests: {
+          ...state.tests,
+          [id]: {
+            status: asStatus(p.status),
+            previous: p.previous === undefined || p.previous === null ? null : asStatus(p.previous),
+            staleSinceEdit: Boolean(p.staleSinceEdit),
+          },
+        },
+      });
+      return;
+    }
+    if (env.type === "diff.response") {
+      const p = env.payload as DiffState;
+      setState({
+        lastSeq: seq,
+        diff: {
+          buildingId: p.buildingId,
+          path: p.path,
+          preview: p.preview,
+          diff: p.diff,
+        },
       });
       return;
     }
@@ -115,6 +203,9 @@ export function createWsStore(options: {
     },
     requestDiff(buildingId: string) {
       socket?.send(JSON.stringify({ type: "diff.request", payload: { buildingId } }));
+    },
+    clearDiff() {
+      setState({ diff: null });
     },
     getState: () => state,
     subscribe(listener: () => void) {
