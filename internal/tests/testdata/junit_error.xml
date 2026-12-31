@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuite name="suite" tests="1" errors="1">
+  <testcase classname="pkg.TestBoom" name="TestBoom">
+    <error message="panic">runtime error</error>
+  </testcase>
+</testsuite>

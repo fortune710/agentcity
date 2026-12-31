@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuite name="pytest" tests="1" skipped="1">
+  <testcase classname="tests.test_packer" name="test_later" file="tests/test_packer.py">
+    <skipped message="not ready"></skipped>
+  </testcase>
+</testsuite>

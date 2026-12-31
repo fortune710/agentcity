@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite tests="2" failures="0" time="0.004000" name="github.com/fortune710/agentcity/internal/layout">
+    <testcase classname="github.com/fortune710/agentcity/internal/layout" name="TestPackerPlaces" time="0.001000"></testcase>
+    <testcase classname="github.com/fortune710/agentcity/internal/layout" name="TestPackerStable" time="0.002000"></testcase>
+  </testsuite>
+</testsuites>

@@ -1,0 +1,32 @@
+{
+  "numFailedTestSuites": 1,
+  "numFailedTests": 1,
+  "numPassedTestSuites": 0,
+  "numPassedTests": 1,
+  "numPendingTests": 0,
+  "numTotalTests": 2,
+  "success": false,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["packer"],
+          "fullName": "packer places buildings",
+          "status": "passed",
+          "title": "places buildings",
+          "failureMessages": []
+        },
+        {
+          "ancestorTitles": ["packer"],
+          "fullName": "packer rejects overlap",
+          "status": "failed",
+          "title": "rejects overlap",
+          "failureMessages": ["AssertionError: expected true to be false"]
+        }
+      ],
+      "status": "failed",
+      "message": "packer rejects overlap",
+      "name": "/repo/internal/layout/packer.test.ts"
+    }
+  ]
+}

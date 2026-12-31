@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testsuite name="pytest" errors="0" failures="0" skipped="0" tests="2" time="0.012">
+    <testcase classname="tests.test_packer" name="test_places" file="tests/test_packer.py" line="4" time="0.001"></testcase>
+    <testcase classname="tests.test_packer" name="test_stable" file="tests/test_packer.py" line="10" time="0.002"></testcase>
+  </testsuite>
+</testsuites>
