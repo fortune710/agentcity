@@ -1,4 +1,8 @@
-export type CityOption = { id: string; name: string; path: string };
+export interface CityOption {
+  id: string;
+  name: string;
+  path: string;
+}
 
 export function CitySwitcher({
   cities,
@@ -13,7 +17,12 @@ export function CitySwitcher({
   return (
     <label className="city-switcher">
       City
-      <select value={activeId} onChange={(e) => onSelect(e.target.value)}>
+      <select
+        value={activeId}
+        onChange={(e) => {
+          onSelect(e.target.value);
+        }}
+      >
         {cities.map((c) => (
           <option key={c.id} value={c.id}>
             {c.name}

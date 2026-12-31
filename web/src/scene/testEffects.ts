@@ -1,10 +1,4 @@
-export type TestVisual =
-  | "none"
-  | "fire"
-  | "extinguish"
-  | "craneFlag"
-  | "smolder"
-  | "fadedFlag";
+export type TestVisual = "none" | "fire" | "extinguish" | "craneFlag" | "smolder" | "fadedFlag";
 
 export function resolveTestVisual(
   status: "pass" | "fail" | "unknown",

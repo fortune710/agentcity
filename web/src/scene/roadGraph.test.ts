@@ -12,13 +12,19 @@ function connectorEdges(graph: RoadGraph) {
 function nodePos(graph: RoadGraph, id: string) {
   const node = graph.nodes.find((n) => n.id === id);
   expect(node).toBeDefined();
-  return node!.pos;
+  if (!node) throw new Error(`missing node ${id}`);
+  return node.pos;
 }
 
 function midpointInside(district: DistrictBounds, ax: number, az: number, bx: number, bz: number) {
   const mx = (ax + bx) / 2;
   const mz = (az + bz) / 2;
-  return mx > district.x && mx < district.x + district.w && mz > district.z && mz < district.z + district.d;
+  return (
+    mx > district.x &&
+    mx < district.x + district.w &&
+    mz > district.z &&
+    mz < district.z + district.d
+  );
 }
 
 describe("roadGraph", () => {
@@ -39,8 +45,9 @@ describe("roadGraph", () => {
     const g = buildRoadGraph(districts, 2);
     const path = findPath(g, "dst_a_c0", "dst_b_c2");
     expect(path).not.toBeNull();
-    expect(path![0]).toBe("dst_a_c0");
-    expect(path![path!.length - 1]).toBe("dst_b_c2");
+    if (!path) throw new Error("expected path");
+    expect(path[0]).toBe("dst_a_c0");
+    expect(path[path.length - 1]).toBe("dst_b_c2");
   });
 
   it("connects districts beyond the nearby-distance cutoff", () => {
@@ -51,8 +58,9 @@ describe("roadGraph", () => {
     const g = buildRoadGraph(far, 2);
     const path = findPath(g, "dst_a_c0", "dst_b_c2");
     expect(path).not.toBeNull();
-    expect(path![0]).toBe("dst_a_c0");
-    expect(path![path!.length - 1]).toBe("dst_b_c2");
+    if (!path) throw new Error("expected path");
+    expect(path[0]).toBe("dst_a_c0");
+    expect(path[path.length - 1]).toBe("dst_b_c2");
   });
 
   it("joins facing corners when district ID order disagrees with x order", () => {
@@ -63,7 +71,12 @@ describe("roadGraph", () => {
     const g = buildRoadGraph(reversed, 2);
     const connectors = connectorEdges(g);
     expect(connectors.length).toBeGreaterThan(0);
-    const facing = new Set(["dst_a_c0|dst_b_c1", "dst_a_c3|dst_b_c2", "dst_b_c1|dst_a_c0", "dst_b_c2|dst_a_c3"]);
+    const facing = new Set([
+      "dst_a_c0|dst_b_c1",
+      "dst_a_c3|dst_b_c2",
+      "dst_b_c1|dst_a_c0",
+      "dst_b_c2|dst_a_c3",
+    ]);
     for (const edge of connectors) {
       expect(facing.has(`${edge.from}|${edge.to}`)).toBe(true);
       const a = nodePos(g, edge.from);
@@ -81,7 +94,12 @@ describe("roadGraph", () => {
     const g = buildRoadGraph(stacked, 2);
     const connectors = connectorEdges(g);
     expect(connectors.length).toBeGreaterThan(0);
-    const facing = new Set(["dst_a_c2|dst_b_c1", "dst_a_c3|dst_b_c0", "dst_b_c1|dst_a_c2", "dst_b_c0|dst_a_c3"]);
+    const facing = new Set([
+      "dst_a_c2|dst_b_c1",
+      "dst_a_c3|dst_b_c0",
+      "dst_b_c1|dst_a_c2",
+      "dst_b_c0|dst_a_c3",
+    ]);
     for (const edge of connectors) {
       expect(facing.has(`${edge.from}|${edge.to}`)).toBe(true);
       const a = nodePos(g, edge.from);

@@ -6,11 +6,11 @@ export function trafficDensity(buildingCount: number): number {
   return Math.min(80, Math.max(2, Math.round(raw)));
 }
 
-export type TrafficCar = {
+export interface TrafficCar {
   edgeId: string;
   t: number;
   speed: number;
-};
+}
 
 export function seedTraffic(edgeIds: string[], buildingCount: number, seed: number): TrafficCar[] {
   const n = trafficDensity(buildingCount);
@@ -20,6 +20,7 @@ export function seedTraffic(edgeIds: string[], buildingCount: number, seed: numb
   for (let i = 0; i < n; i++) {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
     const edgeId = edgeIds[s % edgeIds.length];
+    if (edgeId === undefined) continue;
     cars.push({
       edgeId,
       t: (s % 1000) / 1000,

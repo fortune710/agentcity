@@ -11,9 +11,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/fortune710/agentcity/internal/protocol"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/fortune710/agentcity/internal/protocol"
 )
 
 func TestBroadcastSeqIsStrictlyIncreasing(t *testing.T) {

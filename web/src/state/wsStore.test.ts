@@ -67,9 +67,7 @@ describe("wsStore", () => {
     expect(state.connected).toBe(true);
     expect(state.snapshotSeq).toBe(4);
     expect(state.cityName).toBe("demo");
-    expect(state.buildings).toEqual([
-      { id: "b_abc", language: "go", tier: "house", loc: 12 },
-    ]);
+    expect(state.buildings).toEqual([{ id: "b_abc", language: "go", tier: "house", loc: 12 }]);
     store.disconnect();
   });
 

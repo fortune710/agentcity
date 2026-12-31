@@ -7,11 +7,16 @@ linters:
     - errcheck
     - govet
     - staticcheck
+    - unused
+    - ineffassign
     - revive
     - gosec
-    - ineffassign
-    - unused
+    - errorlint
+    - bodyclose
     - misspell
+    - gofumpt
+    - goimports
+    - forbidigo
 
 linters-settings:
   revive:
@@ -26,12 +31,26 @@ linters-settings:
   gosec:
     excludes:
       - G104
+  forbidigo:
+    forbid:
+      - p: ^fmt\.Print
+        msg: "use structured logging (internal/logging) for diagnostics; CLI user output only via command writers"
+      - p: ^log\.Print
+        msg: "use structured logging (internal/logging), not the stdlib log package"
+      - p: ^log\.Fatal
+        msg: "use structured logging (internal/logging), not the stdlib log package"
+      - p: ^println$
+        msg: "use structured logging (internal/logging) or intentional CLI writers"
+    analyze-types: true
+  goimports:
+    local-prefixes: github.com/fortune710/agentcity
 
 issues:
   exclude-dirs:
     - node_modules
     - web/dist
     - dist
+    - wt-gitignore-import
   exclude-use-default: false
   max-issues-per-linter: 0
   max-same-issues: 0
@@ -39,3 +58,7 @@ issues:
     - path: _test\.go
       linters:
         - gosec
+    # Intentional user-facing CLI stdout/stderr helpers live under cmd/.
+    - path: ^cmd/
+      linters:
+        - forbidigo

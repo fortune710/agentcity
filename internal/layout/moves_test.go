@@ -3,10 +3,11 @@ package layout
 import (
 	"testing"
 
-	"github.com/fortune710/agentcity/internal/city"
-	"github.com/fortune710/agentcity/internal/metrics"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/fortune710/agentcity/internal/city"
+	"github.com/fortune710/agentcity/internal/metrics"
 )
 
 func TestCrossFolderMove(t *testing.T) {

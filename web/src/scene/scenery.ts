@@ -1,6 +1,9 @@
 export type LotKind = "park" | "trees" | "plaza" | "cleared";
 
-export type LotCoord = { x: number; z: number };
+export interface LotCoord {
+  x: number;
+  z: number;
+}
 
 function fnv1a32(input: string): number {
   let h = 0x811c9dc5;
@@ -16,17 +19,24 @@ const KINDS: LotKind[] = ["park", "trees", "plaza", "cleared"];
 /** Deterministic scenery for spare/empty lots from cityId + lotCoord. */
 export function lotScenery(cityId: string, lot: LotCoord, empty: boolean): LotKind {
   if (empty) {
-    const h = fnv1a32(`${cityId}|empty|${lot.x},${lot.z}`);
+    const h = fnv1a32(`${cityId}|empty|${String(lot.x)},${String(lot.z)}`);
     return h % 2 === 0 ? "cleared" : "park";
   }
-  const h = fnv1a32(`${cityId}|spare|${lot.x},${lot.z}`);
-  return KINDS[h % KINDS.length];
+  const h = fnv1a32(`${cityId}|spare|${String(lot.x)},${String(lot.z)}`);
+  return KINDS[h % KINDS.length] ?? "park";
 }
 
-export type WaterPlane = { x: number; z: number; w: number; d: number };
+export interface WaterPlane {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+}
 
 /** Outer canal/water band around the city extent. */
-export function outerWater(districts: Array<{ x: number; z: number; w: number; d: number }>): WaterPlane[] {
+export function outerWater(
+  districts: { x: number; z: number; w: number; d: number }[],
+): WaterPlane[] {
   if (!districts.length) return [];
   let minX = Infinity,
     minZ = Infinity,
