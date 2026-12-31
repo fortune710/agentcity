@@ -25,20 +25,59 @@ type Envelope struct {
 	Payload     json.RawMessage `json:"payload,omitempty"`
 }
 
+// SnapshotPos is a lot coordinate on the XZ plane.
+type SnapshotPos struct {
+	X float64 `json:"x"`
+	Z float64 `json:"z"`
+}
+
+// SnapshotFootprint is a building lot size in grid units.
+type SnapshotFootprint struct {
+	W int `json:"w"`
+	D int `json:"d"`
+}
+
+// SnapshotBounds is an axis-aligned district or spare-lot rectangle.
+type SnapshotBounds struct {
+	X float64 `json:"x"`
+	Z float64 `json:"z"`
+	W float64 `json:"w"`
+	D float64 `json:"d"`
+}
+
+// SnapshotDistrict is a district footprint included in city.snapshot.
+type SnapshotDistrict struct {
+	ID        string           `json:"id"`
+	Path      string           `json:"path,omitempty"`
+	Bounds    SnapshotBounds   `json:"bounds"`
+	SpareLots []SnapshotBounds `json:"spareLots,omitempty"`
+}
+
+// SnapshotGrid describes world units and road clearance.
+type SnapshotGrid struct {
+	Unit      float64 `json:"unit"`
+	RoadWidth float64 `json:"roadWidth"`
+}
+
 // SnapshotBuilding is a reconciled building in city.snapshot.
 type SnapshotBuilding struct {
-	ID         string `json:"id"`
-	Path       string `json:"path,omitempty"`
-	DistrictID string `json:"districtId,omitempty"`
-	Language   string `json:"language"`
-	Tier       string `json:"tier"`
-	Loc        int    `json:"loc,omitempty"`
-	LotStatus  string `json:"lotStatus,omitempty"`
+	ID         string             `json:"id"`
+	Path       string             `json:"path,omitempty"`
+	DistrictID string             `json:"districtId,omitempty"`
+	Language   string             `json:"language"`
+	Tier       string             `json:"tier"`
+	Loc        int                `json:"loc,omitempty"`
+	LotStatus  string             `json:"lotStatus,omitempty"`
+	Pos        *SnapshotPos       `json:"pos,omitempty"`
+	Footprint  *SnapshotFootprint `json:"footprint,omitempty"`
 }
 
 // CitySnapshot is the full city payload sent on connect and resync.
 type CitySnapshot struct {
 	Name      string             `json:"name,omitempty"`
+	CityID    string             `json:"cityId,omitempty"`
+	Grid      *SnapshotGrid      `json:"grid,omitempty"`
+	Districts []SnapshotDistrict `json:"districts,omitempty"`
 	Buildings []SnapshotBuilding `json:"buildings"`
 }
 

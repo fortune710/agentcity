@@ -63,6 +63,38 @@ func TestCitySnapshotRoundTripIncludesLanguageTierAndSeq(t *testing.T) {
 	assert.Equal(t, "house", snap.Buildings[0].Tier)
 }
 
+func TestCitySnapshotRoundTripIncludesLayoutGeometry(t *testing.T) {
+	snap := CitySnapshot{
+		Name:   "demo",
+		CityID: "cty_demo",
+		Grid:   &SnapshotGrid{Unit: 1, RoadWidth: 2},
+		Districts: []SnapshotDistrict{
+			{ID: "dst_core", Path: "core", Bounds: SnapshotBounds{X: 0, Z: 0, W: 24, D: 18}},
+		},
+		Buildings: []SnapshotBuilding{
+			{
+				ID:        "b_abc",
+				Language:  "go",
+				Tier:      "house",
+				Pos:       &SnapshotPos{X: 2, Z: 4},
+				Footprint: &SnapshotFootprint{W: 2, D: 3},
+			},
+		},
+	}
+	raw, err := json.Marshal(snap)
+	require.NoError(t, err)
+	var decoded CitySnapshot
+	require.NoError(t, json.Unmarshal(raw, &decoded))
+	assert.Equal(t, "cty_demo", decoded.CityID)
+	require.NotNil(t, decoded.Grid)
+	assert.Equal(t, 2.0, decoded.Grid.RoadWidth)
+	require.Len(t, decoded.Districts, 1)
+	require.NotNil(t, decoded.Buildings[0].Pos)
+	assert.Equal(t, 2.0, decoded.Buildings[0].Pos.X)
+	require.NotNil(t, decoded.Buildings[0].Footprint)
+	assert.Equal(t, 3, decoded.Buildings[0].Footprint.D)
+}
+
 func TestBuildingUpdatedRoundTripIncludesLanguageAndTier(t *testing.T) {
 	env := Envelope{
 		Type: TypeBuildingUpdated,

@@ -7,6 +7,10 @@ vi.mock("./scene/WebGPUCanvas", () => ({
   ),
 }));
 
+vi.mock("./scene/webgl2/WebGL2Scene", () => ({
+  WebGL2Scene: () => <div data-testid="webgl2-scene">webgl2 city</div>,
+}));
+
 import { App } from "./App";
 
 describe("App", () => {
