@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"math"
 	"path"
 	"sort"
 	"strings"
@@ -190,7 +191,8 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 		dfiles := districtFiles[dir]
 		sort.Slice(dfiles, func(i, j int) bool { return dfiles[i].Path < dfiles[j].Path })
 		distID := city.NewDistrictID(dir)
-		bounds := city.Bounds{X: float64(districtIndex * 30), Z: 0, W: 24, D: 20}
+		// Size blocks to the building count so sparse folders don't leave huge empty lots.
+		bounds := denseDistrictBounds(districtIndex, len(dfiles), opts.RoadWidth)
 		districtIndex++
 
 		spares := ensureSpares(bounds, opts.SpareRatio, len(dfiles))
@@ -303,17 +305,39 @@ func findByHash(mem map[string]string, prev *city.City, hash string) (string, *c
 	return "", nil
 }
 
+// denseDistrictBounds sizes a district so its footprint tracks building count
+// instead of a fixed 24×20 empty block.
+func denseDistrictBounds(index, buildingCount int, roadWidth float64) city.Bounds {
+	if buildingCount < 1 {
+		buildingCount = 1
+	}
+	cols := int(math.Ceil(math.Sqrt(float64(buildingCount))))
+	if cols < 2 {
+		cols = 2
+	}
+	rows := int(math.Ceil(float64(buildingCount) / float64(cols)))
+	if rows < 1 {
+		rows = 1
+	}
+	cell := 3.0
+	pad := math.Max(1.5, roadWidth)
+	w := float64(cols)*cell + pad*2
+	d := float64(rows)*cell + pad*2
+	gap := w + math.Max(2.5, roadWidth+1)
+	return city.Bounds{X: float64(index) * gap, Z: 0, W: w, D: d}
+}
+
 func ensureSpares(bounds city.Bounds, ratio float64, n int) []city.Bounds {
 	spareN := int(float64(n)*ratio) + 2
 	out := make([]city.Bounds, 0, spareN)
-	x := bounds.X + 2
-	z := bounds.Z + 2
+	x := bounds.X + 1.5
+	z := bounds.Z + 1.5
 	for i := 0; i < spareN; i++ {
 		out = append(out, city.Bounds{X: x, Z: z, W: 2, D: 2})
-		x += 3
+		x += 2.6
 		if x > bounds.X+bounds.W-2 {
-			x = bounds.X + 2
-			z += 3
+			x = bounds.X + 1.5
+			z += 2.6
 		}
 	}
 	return out

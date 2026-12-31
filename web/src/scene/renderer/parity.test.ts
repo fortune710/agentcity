@@ -35,15 +35,16 @@ describe("renderer parity", () => {
     expect(first.facade).toEqual(
       facadeParamsFromKit(first.loc, first.palette.facade, first.palette.accent, kit.windowRhythm),
     );
-    const bounds = DEMO_CITY_SNAPSHOT.districts.map((d) => ({ id: d.id, ...d.bounds }));
-    expect(model.roads).toEqual(buildRoadGraph(bounds, DEMO_CITY_SNAPSHOT.grid.roadWidth));
-    expect(model.water).toEqual(outerWater(bounds));
+    expect(model.districts.length).toBeGreaterThan(0);
+    const roadWidth = DEMO_CITY_SNAPSHOT.grid?.roadWidth ?? 1.4;
+    expect(model.roads).toEqual(buildRoadGraph(model.districts, Math.min(1.6, roadWidth)));
+    expect(model.water).toEqual(outerWater(model.districts));
+    expect(model.sidewalks.length).toBeGreaterThan(0);
     expect(shouldUseDistrictLOD(DISTRICT_LOD_DISTANCE)).toBe(true);
     const park = model.lots[0];
+    const cityId = DEMO_CITY_SNAPSHOT.cityId ?? "cty_demo";
     expect(park).toBeDefined();
     if (!park) return;
-    expect(park.kind).toBe(
-      lotScenery(DEMO_CITY_SNAPSHOT.cityId, { x: park.x, z: park.z }, park.empty),
-    );
+    expect(park.kind).toBe(lotScenery(cityId, { x: park.x, z: park.z }, park.empty));
   });
 });

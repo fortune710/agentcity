@@ -10,8 +10,17 @@ describe("sceneModel", () => {
       ],
     });
     expect(model.buildings).toHaveLength(2);
-    expect(model.buildings[0]?.x).toBe(0);
-    expect(model.districts.length).toBeGreaterThan(0);
+    const first = model.buildings[0];
+    const second = model.buildings[1];
+    const district = model.districts[0];
+    expect(first).toBeDefined();
+    expect(second).toBeDefined();
+    expect(district).toBeDefined();
+    if (!first || !second || !district) return;
+    // Densify shifts lots into a tight block; preserve relative spacing.
+    expect(second.x - first.x).toBe(4);
+    expect(district.w).toBeLessThan(20);
+    expect(model.sidewalks.length).toBeGreaterThan(0);
     expect(model.roads.edges.length).toBeGreaterThan(0);
   });
 

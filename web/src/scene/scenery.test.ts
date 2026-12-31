@@ -15,6 +15,6 @@ describe("scenery", () => {
       { x: 0, z: 0, w: 10, d: 10 },
       { x: 20, z: 0, w: 10, d: 10 },
     ]);
-    expect(water.length).toBe(2);
+    expect(water.length).toBe(3);
   });
 });

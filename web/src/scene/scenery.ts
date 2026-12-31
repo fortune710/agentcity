@@ -33,7 +33,7 @@ export interface WaterPlane {
   d: number;
 }
 
-/** Outer canal/water band around the city extent. */
+/** Outer canal/river bands with a soft shoreline margin around the city. */
 export function outerWater(
   districts: { x: number; z: number; w: number; d: number }[],
 ): WaterPlane[] {
@@ -48,9 +48,15 @@ export function outerWater(
     maxX = Math.max(maxX, d.x + d.w);
     maxZ = Math.max(maxZ, d.z + d.d);
   }
-  const pad = 8;
+  const spanX = maxX - minX;
+  const pad = 5;
+  const river = 4.2;
   return [
-    { x: minX - pad, z: minZ - pad, w: maxX - minX + pad * 2, d: 3 },
-    { x: minX - pad, z: maxZ + 2, w: maxX - minX + pad * 2, d: 3 },
+    // South river with shoreline setback from the first district ring
+    { x: minX - pad, z: minZ - river - 1.5, w: spanX + pad * 2, d: river },
+    // North canal
+    { x: minX - pad, z: maxZ + 1.2, w: spanX + pad * 2, d: river * 0.7 },
+    // West shoreline spur
+    { x: minX - river - 1.2, z: minZ - 1, w: river, d: maxZ - minZ + 2 },
   ];
 }

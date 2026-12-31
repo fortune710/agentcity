@@ -5,6 +5,7 @@ import {
   ConeGeometry,
   InstancedBufferAttribute,
   Matrix4,
+  MeshStandardMaterial,
   PlaneGeometry,
   type InstancedMesh,
   type OrthographicCamera,
@@ -63,6 +64,7 @@ import {
   fillLotMatrices,
   fillMassingMatrices,
   fillRoadMatrices,
+  fillSidewalkMatrices,
   fillTreeMatrices,
   fillWaterMatrices,
   shouldSkipBuildingMatrixFill,
@@ -182,12 +184,7 @@ export function WebGL2Scene({ snapshot, tests, onPick, onQualityChange }: WebGL2
         shadowMapSize={settings.shadowMapSize}
       />
       <hemisphereLight args={["#dcecf8", "#4a6d7c", 0.35]} />
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow position={[extent.cx, -0.05, extent.cz]}>
-        <planeGeometry
-          args={[Math.max(220, extent.span * 2.4), Math.max(220, extent.span * 2.4)]}
-        />
-        <meshStandardMaterial color="#6b8f71" />
-      </mesh>
+      <GroundPlane extent={extent} />
       <CityMeshes
         model={model}
         tests={visualTests}
@@ -314,6 +311,7 @@ function CityMeshes({
   return (
     <group>
       <Roads model={model} />
+      <Sidewalks model={model} />
       {reducedEffects ? <Water model={model} /> : <ShaderWater model={model} />}
       {!reducedEffects ? <ContactShadows buildings={model.buildings} /> : null}
       <Lots model={model} />
@@ -331,6 +329,39 @@ function CityMeshes({
         />
       )}
       <Traffic model={model} />
+    </group>
+  );
+}
+
+function GroundPlane({ extent }: { extent: CityExtent }) {
+  const material = useMemo(() => {
+    const mat = new MeshStandardMaterial({ color: "#7a9a72", roughness: 0.92, metalness: 0.02 });
+    return mat;
+  }, []);
+  useEffect(() => {
+    return () => {
+      material.dispose();
+    };
+  }, [material]);
+  const size = Math.max(160, extent.span * 2.2);
+  return (
+    <group>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow position={[extent.cx, -0.06, extent.cz]}>
+        <planeGeometry args={[size, size, 24, 24]} />
+        <primitive object={material} attach="material" />
+      </mesh>
+      {/* Subtle lawn patches for ground variation without a heavy texture atlas */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[extent.cx + size * 0.12, -0.04, extent.cz]}>
+        <planeGeometry args={[size * 0.35, size * 0.55]} />
+        <meshStandardMaterial color="#6f9468" roughness={1} />
+      </mesh>
+      <mesh
+        rotation={[-Math.PI / 2, 0, 0]}
+        position={[extent.cx - size * 0.18, -0.045, extent.cz + size * 0.1]}
+      >
+        <planeGeometry args={[size * 0.28, size * 0.4]} />
+        <meshStandardMaterial color="#879e70" roughness={1} />
+      </mesh>
     </group>
   );
 }
@@ -644,6 +675,32 @@ function Roads({ model }: { model: ReturnType<typeof buildCitySceneModel> }) {
   );
 }
 
+function Sidewalks({ model }: { model: ReturnType<typeof buildCitySceneModel> }) {
+  const meshRef = useRef<InstancedMesh>(null);
+  const geometry = useMemo(() => new BoxGeometry(1, 1, 1), []);
+  useLayoutEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh || typeof mesh.setMatrixAt !== "function") return;
+    fillSidewalkMatrices(mesh, model.sidewalks);
+  }, [model.sidewalks]);
+  useEffect(() => {
+    return () => {
+      geometry.dispose();
+    };
+  }, [geometry]);
+  if (!model.sidewalks.length) return null;
+  return (
+    <instancedMesh
+      ref={meshRef}
+      args={[geometry, undefined, Math.max(model.sidewalks.length, 1)]}
+      receiveShadow
+      frustumCulled
+    >
+      <meshStandardMaterial color="#d6d3d1" roughness={0.85} />
+    </instancedMesh>
+  );
+}
+
 function Water({ model }: { model: ReturnType<typeof buildCitySceneModel> }) {
   const meshRef = useRef<InstancedMesh>(null);
   const geometry = useMemo(() => new PlaneGeometry(1, 1), []);
@@ -675,7 +732,12 @@ function Lots({ model }: { model: ReturnType<typeof buildCitySceneModel> }) {
   const lotGeo = useMemo(() => new PlaneGeometry(1, 1), []);
   const treeGeo = useMemo(() => new ConeGeometry(0.7, 2.2, 8), []);
   const treeCount = useMemo(
-    () => model.lots.filter((lot) => lot.kind === "trees" || lot.kind === "park").length,
+    () =>
+      model.lots.reduce((sum, lot) => {
+        if (lot.kind === "park") return sum + 3;
+        if (lot.kind === "trees") return sum + 2;
+        return sum;
+      }, 0),
     [model.lots],
   );
   useLayoutEffect(() => {

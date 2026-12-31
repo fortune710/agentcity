@@ -157,10 +157,15 @@ export interface CameraFraming {
 }
 
 export function cameraFraming(extent: CityExtent, buildingCount: number): CameraFraming {
-  const camDist = Math.max(58, extent.span * 0.85);
-  const zoom = buildingCount > 80 ? Math.max(1.6, 420 / extent.span) : 14;
+  // Fit the densified city into the orthographic view; avoid pulling so far back
+  // that a handful of blocks become tiny postage stamps.
+  const camDist = Math.max(28, Math.min(72, extent.span * 0.95 + 8));
+  const zoom =
+    buildingCount > 80
+      ? Math.max(2.2, 380 / Math.max(extent.span, 1))
+      : Math.max(8, Math.min(22, 320 / Math.max(extent.span, 1)));
   return {
-    position: [extent.cx + camDist, camDist * 0.9, extent.cz + camDist],
+    position: [extent.cx + camDist * 0.85, camDist * 0.75, extent.cz + camDist * 0.85],
     lookAt: [extent.cx, 0, extent.cz],
     zoom,
     camDist,

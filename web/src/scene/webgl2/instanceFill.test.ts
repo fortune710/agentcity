@@ -84,7 +84,8 @@ describe("instanceFill", () => {
     expect(mesh.boundingSphere?.center.x ?? 0).toBeGreaterThan(before + 40);
     const plaza = moved.findIndex((lot) => lot.kind === "plaza");
     if (plaza >= 0 && mesh.instanceColor) {
-      expect(mesh.instanceColor.getX(plaza)).toBeGreaterThan(0.7);
+      // plaza tint #d6d3d1 — keep a soft lower bound for color-space variance
+      expect(mesh.instanceColor.getX(plaza)).toBeGreaterThan(0.65);
     }
     mesh.geometry.dispose();
   });

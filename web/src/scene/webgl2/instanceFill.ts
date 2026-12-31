@@ -91,12 +91,30 @@ export function fillRoadMatrices(mesh: InstancedMesh, roads: RoadGraph): void {
     const len = Math.max(Math.hypot(dx, dz), 0.2);
     scratchPos.set((a.x + b.x) / 2, 0.04, (a.z + b.z) / 2);
     scratchQuat.setFromAxisAngle(yAxis, Math.atan2(dx, dz));
-    scratchScale.set(1.6, 0.08, len);
+    scratchScale.set(edge.arterial ? 1.35 : 1.05, 0.08, len);
     dummy.compose(scratchPos, scratchQuat, scratchScale);
     mesh.setMatrixAt(i, dummy);
     i += 1;
   }
   mesh.count = i;
+  mesh.instanceMatrix.needsUpdate = true;
+  refreshBounds(mesh);
+}
+
+export function fillSidewalkMatrices(
+  mesh: InstancedMesh,
+  sidewalks: CitySceneModel["sidewalks"],
+): void {
+  for (let i = 0; i < sidewalks.length; i++) {
+    const s = sidewalks[i];
+    if (!s) continue;
+    scratchPos.set(s.x + s.w / 2, 0.055, s.z + s.d / 2);
+    scratchQuat.identity();
+    scratchScale.set(s.w, 0.06, s.d);
+    dummy.compose(scratchPos, scratchQuat, scratchScale);
+    mesh.setMatrixAt(i, dummy);
+  }
+  mesh.count = sidewalks.length;
   mesh.instanceMatrix.needsUpdate = true;
   refreshBounds(mesh);
 }
@@ -122,10 +140,17 @@ export function fillTreeMatrices(mesh: InstancedMesh, lots: SceneLot[]): number 
   let i = 0;
   for (const lot of lots) {
     if (lot.kind !== "trees" && lot.kind !== "park") continue;
-    dummy.makeScale(1, 1, 1);
-    dummy.setPosition(lot.x + 1.5, 1.1, lot.z + 1.5);
-    mesh.setMatrixAt(i, dummy);
-    i += 1;
+    // Cluster 2–3 cones per park/plaza lot for a leafy miniature feel.
+    const cluster = lot.kind === "park" ? 3 : 2;
+    for (let t = 0; t < cluster; t++) {
+      const ox = (t % 2) * 0.9 - 0.3;
+      const oz = Math.floor(t / 2) * 0.9 - 0.2;
+      const scale = 0.85 + (t % 3) * 0.12;
+      dummy.makeScale(scale, scale, scale);
+      dummy.setPosition(lot.x + 1.2 + ox, 1.0 * scale, lot.z + 1.2 + oz);
+      mesh.setMatrixAt(i, dummy);
+      i += 1;
+    }
   }
   mesh.count = i;
   mesh.instanceMatrix.needsUpdate = true;
