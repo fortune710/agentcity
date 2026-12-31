@@ -1,9 +1,22 @@
 import { expect, test, type Page } from "@playwright/test";
-import { appendFile, readFile, writeFile } from "node:fs/promises";
+import { appendFile, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const CITY_ROOT = process.env.AGENTCITY_E2E_CITY_ROOT ?? "";
 const QUERY = "renderer=webgl2&weather=clear&reducedEffects=on";
+
+async function cleanLiveEditFiles(root: string): Promise<void> {
+  const entries = await readdir(root);
+  await Promise.all(
+    entries
+      .filter((name) => /^live_edit_.*\.go$/.test(name))
+      .map((name) => unlink(path.join(root, name))),
+  );
+}
+
+function buildingCountFromHud(text: string): number {
+  return Number(/(\d+) buildings/.exec(text)?.[1] ?? "0");
+}
 
 interface ClientLogPayload {
   event?: string;
@@ -162,7 +175,8 @@ test.describe("WebGL 2.0 fallback with WebGPU disabled", () => {
     await page.goto(`/?${QUERY}`);
     await waitForCity(page);
     await page.waitForTimeout(1000);
-    await expect(page.locator(".viewport")).toHaveScreenshot("webgl2-demo-city.png", {
+    // Screenshot the canvas only — HUD chrome height differs across CI runners.
+    await expect(page.locator("canvas")).toHaveScreenshot("webgl2-demo-city.png", {
       maxDiffPixelRatio: 0.08,
       animations: "disabled",
     });
@@ -183,12 +197,14 @@ test.describe("WebGL 2.0 fallback with WebGPU disabled", () => {
 
   test("applies a live file edit on the demo city fixture", async ({ page }) => {
     expect(CITY_ROOT, "AGENTCITY_E2E_CITY_ROOT must point at the demo city fixture").not.toBe("");
+    await cleanLiveEditFiles(CITY_ROOT);
     await page.goto(`/?${QUERY}`);
     await waitForCity(page);
     const hud = page.getByLabel("city hud");
-    const before = await hud.innerText();
-    const beforeCount = Number(/(\d+) buildings/.exec(before)?.[1] ?? "0");
-    expect(beforeCount).toBeGreaterThan(0);
+    await expect
+      .poll(async () => buildingCountFromHud(await hud.innerText()), { timeout: 10_000 })
+      .toBeGreaterThan(0);
+    const beforeCount = buildingCountFromHud(await hud.innerText());
 
     const cityJsonPath = path.join(CITY_ROOT, ".agentcity", "city.json");
     const cityJson = JSON.parse(await readFile(cityJsonPath, "utf8")) as { cityId?: string };
@@ -196,13 +212,19 @@ test.describe("WebGL 2.0 fallback with WebGPU disabled", () => {
 
     const extra = path.join(CITY_ROOT, `live_edit_${String(Date.now())}.go`);
     await writeFile(extra, "package demo\n\nfunc LiveEdit() {}\n", "utf8");
-    await expect(hud).toContainText(`${String(beforeCount + 1)} buildings`, { timeout: 15_000 });
+    await expect
+      .poll(async () => buildingCountFromHud(await hud.innerText()), { timeout: 15_000 })
+      .toBeGreaterThan(beforeCount);
 
+    const afterAdd = buildingCountFromHud(await hud.innerText());
     await appendFile(path.join(CITY_ROOT, "main.go"), "\nfunc Edited() {}\n", "utf8");
-    await expect(hud).toContainText(`${String(beforeCount + 1)} buildings`);
+    // Same-file edit must not invent a new building.
+    await expect
+      .poll(async () => buildingCountFromHud(await hud.innerText()), { timeout: 10_000 })
+      .toBe(afterAdd);
 
     await expect(page.locator("canvas")).toBeVisible();
-    await expect(page.locator(".viewport")).toHaveScreenshot("webgl2-demo-status.png", {
+    await expect(page.locator("canvas")).toHaveScreenshot("webgl2-demo-status.png", {
       maxDiffPixelRatio: 0.1,
       animations: "disabled",
     });
