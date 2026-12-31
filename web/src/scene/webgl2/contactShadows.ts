@@ -1,10 +1,14 @@
-import { GLSL3, ShaderMaterial } from "three";
+import { GLSL3, Matrix4, Quaternion, ShaderMaterial, Vector3, type InstancedMesh } from "three";
 
 export const CONTACT_SHADOW_VERTEX = `#version 300 es
 out vec2 vUv;
 void main() {
   vUv = uv;
+#ifdef USE_INSTANCING
+  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+#else
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+#endif
 }
 `;
 
@@ -72,4 +76,27 @@ export function createContactShadowMaterial(opacity = 0.45): ShaderMaterial {
     transparent: true,
     depthWrite: false,
   });
+}
+
+const contactDummy = new Matrix4();
+const contactPos = new Vector3();
+const contactQuat = new Quaternion();
+const contactScale = new Vector3();
+const contactXAxis = new Vector3(1, 0, 0);
+
+/** Writes one grounded decal matrix per building into a single InstancedMesh. */
+export function fillContactShadowMatrices(mesh: InstancedMesh, buildings: ContactBuilding[]): void {
+  contactQuat.setFromAxisAngle(contactXAxis, -Math.PI / 2);
+  for (let i = 0; i < buildings.length; i++) {
+    const building = buildings[i];
+    if (!building) continue;
+    const decal = contactDecalForBuilding(building);
+    contactPos.set(decal.x, 0.035, decal.z);
+    contactScale.set(decal.w, decal.d, 1);
+    contactDummy.compose(contactPos, contactQuat, contactScale);
+    mesh.setMatrixAt(i, contactDummy);
+  }
+  mesh.count = buildings.length;
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingSphere();
 }

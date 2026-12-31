@@ -9,12 +9,26 @@ export interface CityCanvasProps {
   snapshot: CitySnapshotInput;
   tests?: Record<string, BuildingTestState>;
   onPick?: WebGL2SceneProps["onPick"];
+  onQualityChange?: WebGL2SceneProps["onQualityChange"];
 }
 
 /** Top-level canvas selector: WebGPU when available, otherwise WebGL 2.0. */
-export function CityCanvas({ renderer, snapshot, tests, onPick }: CityCanvasProps) {
+export function CityCanvas({
+  renderer,
+  snapshot,
+  tests,
+  onPick,
+  onQualityChange,
+}: CityCanvasProps) {
   if (renderer === "webgl2") {
-    return <WebGL2Scene snapshot={snapshot} tests={tests} onPick={onPick} />;
+    return (
+      <WebGL2Scene
+        snapshot={snapshot}
+        tests={tests}
+        onPick={onPick}
+        onQualityChange={onQualityChange}
+      />
+    );
   }
   return (
     <WebGPUCanvas>

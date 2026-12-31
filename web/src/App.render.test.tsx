@@ -41,6 +41,8 @@ describe("App city rendering", () => {
   afterEach(() => {
     FakeSocket.instances = [];
     vi.unstubAllGlobals();
+    // @ts-expect-error test cleanup for optional WebGPU probe
+    delete navigator.gpu;
     window.history.replaceState({}, "", "/");
   });
 
@@ -80,5 +82,36 @@ describe("App city rendering", () => {
     );
     expect(screen.getByTestId("renderer-badge")).toHaveTextContent("WebGL2");
     expect(screen.queryByTestId("placeholder-box")).not.toBeInTheDocument();
+  });
+
+  it("loads the 5,000-building benchmark fixture from ?benchmark=5000", async () => {
+    window.history.replaceState({}, "", "/?renderer=webgl2&benchmark=5000");
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 202 }));
+    vi.resetModules();
+    const { App } = await import("./App");
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByTestId("webgl2-scene")).toHaveAttribute("data-buildings", "5000");
+    });
+    expect(screen.getByLabelText("city hud")).toHaveTextContent("5000 buildings");
+    expect(screen.getByTestId("quality-badge")).toBeInTheDocument();
+  });
+
+  it("omits the quality badge on the WebGPU path that ignores quality tiers", async () => {
+    window.history.replaceState({}, "", "/?renderer=webgpu&quality=low");
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 202 }));
+    Object.defineProperty(navigator, "gpu", {
+      configurable: true,
+      value: { requestAdapter: () => Promise.resolve({}) },
+    });
+    vi.resetModules();
+    const { App } = await import("./App");
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByTestId("renderer-badge")).toHaveTextContent("WebGPU");
+    });
+    expect(screen.queryByTestId("quality-badge")).not.toBeInTheDocument();
   });
 });

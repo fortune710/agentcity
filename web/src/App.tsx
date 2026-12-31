@@ -2,6 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { CityCanvas } from "./scene/CityCanvas";
 import { detectRendererBackend } from "./scene/renderer/detect";
 import type { RendererBackend } from "./scene/renderer/types";
+import { createBenchmarkSnapshot } from "./scene/webgl2/benchmarkFixture";
+import {
+  benchmarkCountFromQuery,
+  qualityFromQuery,
+  type QualityTier,
+} from "./scene/webgl2/perfBudget";
 import { createWsStore, type WsState } from "./state/wsStore";
 import { DemoMode } from "./ui/DemoMode";
 import { DiffDrawer } from "./ui/DiffDrawer";
@@ -17,6 +23,11 @@ function rendererLabel(renderer: RendererBackend | null): string {
   if (renderer === "webgpu") return "WebGPU";
   if (renderer === "webgl2") return "WebGL 2.0";
   return "detecting renderer";
+}
+
+function hudCityName(name: string | undefined): string {
+  if (!name) return "AgentCity";
+  return name;
 }
 
 function useCityConnection() {
@@ -87,8 +98,20 @@ export function App() {
   const demo = useMemo(() => isDemoQuery(), []);
   const { store, city } = useCityConnection();
   const renderer = useDetectedRenderer();
+  const benchmarkCount = useMemo(
+    () => benchmarkCountFromQuery(typeof window === "undefined" ? "" : window.location.search),
+    [],
+  );
+  const [qualityTier, setQualityTier] = useState<QualityTier>(
+    () => qualityFromQuery(typeof window === "undefined" ? "" : window.location.search) ?? "high",
+  );
 
-  const snapshot = {
+  const benchmark = useMemo(
+    () => (benchmarkCount ? createBenchmarkSnapshot(benchmarkCount) : null),
+    [benchmarkCount],
+  );
+
+  const snapshot = benchmark ?? {
     name: city.cityName,
     cityId: city.cityId,
     grid: city.grid,
@@ -101,9 +124,10 @@ export function App() {
       <AppHeader demo={demo} renderer={renderer} />
       {renderer ? (
         <Hud
-          cityName={city.cityName || "AgentCity"}
-          buildingCount={city.buildings.length}
+          cityName={hudCityName(snapshot.name)}
+          buildingCount={snapshot.buildings.length}
           renderer={renderer}
+          qualityTier={renderer === "webgl2" ? qualityTier : undefined}
           demo={demo}
         />
       ) : null}
@@ -122,6 +146,7 @@ export function App() {
             onPick={(buildingId) => {
               store.requestDiff(buildingId);
             }}
+            onQualityChange={setQualityTier}
           />
         ) : null}
       </div>

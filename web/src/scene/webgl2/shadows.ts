@@ -32,6 +32,7 @@ export interface ShadowLightLike {
   castShadow: boolean;
   shadow: {
     mapSize: { width: number; height: number; set: (w: number, h: number) => void };
+    map?: { dispose: () => void } | null;
     camera: {
       left: number;
       right: number;
@@ -71,12 +72,17 @@ export function configureSunShadows(
   light: ShadowLightLike,
   bounds: CityShadowBounds,
   reducedEffects = false,
+  shadowMapSize?: number,
 ): void {
   const frustum = fitSunShadowFrustum(bounds);
-  const size = shadowMapSizeForEffects(reducedEffects);
+  const size = shadowMapSize ?? shadowMapSizeForEffects(reducedEffects);
   gl.shadowMap.enabled = true;
   gl.shadowMap.type = WEBGL2_SHADOW_MAP_TYPE;
   light.castShadow = true;
+  if (light.shadow.mapSize.width !== size || light.shadow.mapSize.height !== size) {
+    light.shadow.map?.dispose();
+    light.shadow.map = null;
+  }
   light.shadow.mapSize.set(size, size);
   light.shadow.camera.left = frustum.left;
   light.shadow.camera.right = frustum.right;

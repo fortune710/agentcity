@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { InstancedMesh, Matrix4, PlaneGeometry, Vector3 } from "three";
 import {
   CONTACT_SHADOW_FRAGMENT,
   CONTACT_SHADOW_VERTEX,
   contactDecalForBuilding,
   creviceDarkening,
   createContactShadowMaterial,
+  fillContactShadowMatrices,
 } from "./contactShadows";
+import { createBenchmarkSnapshot } from "./benchmarkFixture";
+import { buildCitySceneModel } from "./sceneModel";
 
 describe("contactShadows", () => {
   it("places a grounded contact-shadow decal under the building footprint", () => {
@@ -32,12 +36,36 @@ describe("contactShadows", () => {
 
   it("builds a GLSL 300 es contact-shadow material", () => {
     expect(CONTACT_SHADOW_VERTEX.startsWith("#version 300 es")).toBe(true);
+    expect(CONTACT_SHADOW_VERTEX).toMatch(/instanceMatrix/);
     expect(CONTACT_SHADOW_FRAGMENT.startsWith("#version 300 es")).toBe(true);
     expect(CONTACT_SHADOW_FRAGMENT).toMatch(/uOpacity/);
     const material = createContactShadowMaterial();
     expect(material.glslVersion).toBe("300 es");
     expect(material.transparent).toBe(true);
     expect(material.depthWrite).toBe(false);
+    material.dispose();
+  });
+
+  it("instances every building contact shadow into one mesh instead of one draw per building", () => {
+    const model = buildCitySceneModel(createBenchmarkSnapshot(40));
+    const material = createContactShadowMaterial();
+    const mesh = new InstancedMesh(new PlaneGeometry(1, 1), material, model.buildings.length);
+    fillContactShadowMatrices(mesh, model.buildings);
+    expect(mesh.count).toBe(model.buildings.length);
+    expect(mesh.count).toBeGreaterThan(1);
+    const first = model.buildings[0];
+    expect(first).toBeDefined();
+    if (first) {
+      const decal = contactDecalForBuilding(first);
+      const matrix = new Matrix4();
+      mesh.getMatrixAt(0, matrix);
+      const pos = new Vector3();
+      pos.setFromMatrixPosition(matrix);
+      expect(pos.x).toBeCloseTo(decal.x);
+      expect(pos.z).toBeCloseTo(decal.z);
+      expect(pos.y).toBeCloseTo(0.035);
+    }
+    mesh.geometry.dispose();
     material.dispose();
   });
 });
