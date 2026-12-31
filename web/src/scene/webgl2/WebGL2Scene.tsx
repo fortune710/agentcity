@@ -5,7 +5,6 @@ import {
   ConeGeometry,
   InstancedBufferAttribute,
   Matrix4,
-  MeshStandardMaterial,
   PlaneGeometry,
   type InstancedMesh,
   type OrthographicCamera,
@@ -24,7 +23,13 @@ import {
   type BuildingPartInstance,
   type PartKind,
 } from "../buildingParts";
-import { createFacadeMaterial, hexToRgb } from "./facadeMaterial";
+import { hexToRgb } from "./facadeMaterial";
+import {
+  createFallbackBuildingResources,
+  createKitPartResources,
+  disposeKitPartResources,
+  kitPartPickIds,
+} from "./kitSceneResources";
 import { reducedEffectsFromQuery, totalParticleCap, weatherFromQuery } from "./particlePools";
 import { buildCitySceneModel, type CitySnapshotInput, type SceneBuilding } from "./sceneModel";
 import { createTrafficUpdater } from "./trafficUpdater";
@@ -330,8 +335,6 @@ function CityMeshes({
   );
 }
 
-const FACADE_PARTS: ReadonlySet<PartKind> = new Set(["story", "shopfront"]);
-
 function Buildings({
   model,
   tests,
@@ -351,8 +354,9 @@ function Buildings({
     [model.buildings, useKit],
   );
   const meshRef = useRef<InstancedMesh>(null);
-  const material = useMemo(() => createFacadeMaterial(), []);
-  const geometry = useMemo(() => new BoxGeometry(1, 1, 1), []);
+  const fallback = useMemo(() => createFallbackBuildingResources(useKit), [useKit]);
+  const material = fallback?.material ?? null;
+  const geometry = fallback?.geometry ?? null;
   const ids = useMemo(() => model.buildings.map((b) => b.id), [model.buildings]);
   const camera = useThree((s) => s.camera);
   const filledBuildings = useRef<SceneBuilding[] | null>(null);
@@ -365,7 +369,7 @@ function Buildings({
       return;
     }
     const mesh = meshRef.current;
-    if (!mesh || typeof mesh.setMatrixAt !== "function") return;
+    if (!mesh || !geometry || typeof mesh.setMatrixAt !== "function") return;
     const visible = fillBuildingMatrices(mesh, model.buildings, null);
     onVisible(visible);
     writeFacadeAttributes(geometry, model.buildings);
@@ -402,19 +406,18 @@ function Buildings({
   });
 
   useEffect(() => {
-    if (useKit) return;
     return () => {
-      material.dispose();
-      geometry.dispose();
+      material?.dispose();
+      geometry?.dispose();
     };
-  }, [geometry, material, useKit]);
+  }, [geometry, material]);
 
   const markerBuildings = useMemo(
     () => model.buildings.filter((b) => visualFor(b.id, tests) !== "none"),
     [model.buildings, tests],
   );
 
-  if (!useKit) {
+  if (!useKit && geometry && material) {
     return (
       <group>
         <instancedMesh
@@ -443,7 +446,7 @@ function Buildings({
             key={kind}
             kind={kind}
             parts={parts}
-            pickIds={FACADE_PARTS.has(kind) ? parts.map((p) => p.buildingId) : undefined}
+            pickIds={kitPartPickIds(kind, parts)}
             onPick={onPick}
           />
         );
@@ -482,32 +485,23 @@ function KitPartMesh({
   onPick?: (buildingId: string) => void;
 }) {
   const meshRef = useRef<InstancedMesh>(null);
-  const boxGeo = useMemo(() => new BoxGeometry(1, 1, 1), []);
-  const coneGeo = useMemo(() => new ConeGeometry(0.55, 1, 8), []);
-  const facadeMat = useMemo(() => createFacadeMaterial(), []);
-  const stdMat = useMemo(
-    () => new MeshStandardMaterial({ color: "#ffffff", vertexColors: false }),
-    [],
-  );
-  const useFacade = FACADE_PARTS.has(kind);
-  const geometry = kind === "water_tower" ? coneGeo : boxGeo;
-  const material = useFacade ? facadeMat : stdMat;
+  const resources = useMemo(() => createKitPartResources(kind), [kind]);
+  const { geometry, material, useFacade } = resources;
 
   useLayoutEffect(() => {
     const mesh = meshRef.current;
     if (!mesh || typeof mesh.setMatrixAt !== "function") return;
     fillKitPartMatrices(mesh, parts, !useFacade);
-    if (useFacade) writePartFacadeAttributes(geometry as BoxGeometry, parts);
+    if (useFacade && geometry instanceof BoxGeometry) {
+      writePartFacadeAttributes(geometry, parts);
+    }
   }, [geometry, parts, useFacade]);
 
   useEffect(() => {
     return () => {
-      if (kind === "water_tower") coneGeo.dispose();
-      else boxGeo.dispose();
-      if (useFacade) facadeMat.dispose();
-      else stdMat.dispose();
+      disposeKitPartResources(resources);
     };
-  }, [boxGeo, coneGeo, facadeMat, kind, stdMat, useFacade]);
+  }, [resources]);
 
   return (
     <instancedMesh

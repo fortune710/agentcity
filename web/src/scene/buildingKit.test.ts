@@ -33,7 +33,9 @@ describe("buildingKit", () => {
     expect(asArchetype("house")).toBe("house");
     expect(asArchetype("midrise")).toBe("midrise");
     expect(asArchetype("tower", 400)).toBe("tower");
-    expect(asArchetype("tower", 1200)).toBe("supertall");
+    expect(asArchetype("tower", 1200)).toBe("tower");
+    expect(asArchetype("tower", 1499)).toBe("tower");
+    expect(asArchetype("tower", 1500)).toBe("supertall");
     expect(asArchetype("supertall")).toBe("supertall");
     expect(asArchetype("unknown")).toBe("house");
   });
@@ -119,5 +121,74 @@ describe("buildingParts", () => {
     expect(groups.plinth.length).toBe(3);
     expect(groups.yard.length).toBeGreaterThan(0);
     expect(groups.story.length).toBeGreaterThan(0);
+  });
+
+  it("reports unclamped stacked kit height for short houses", () => {
+    const kit = selectKit("b_short_house", "house", 20);
+    const stacked =
+      kit.massing.plinthHeight +
+      kit.massing.groundHeight +
+      kit.massing.stories * kit.massing.storyHeight +
+      kit.massing.roofHeight;
+    expect(stacked).toBeLessThan(2.4);
+    const parts = emitBuildingParts({
+      id: "b_short_house",
+      x: 0,
+      z: 0,
+      w: 2,
+      d: 2,
+      kit,
+      palette: paletteFor("go"),
+      facade: facadeParamsFromKit(20, "#d9ecec", "#38bdf8", kit.windowRhythm),
+    });
+    const drawnTop = Math.max(...parts.map((p) => p.y + p.sy / 2));
+    expect(kit.massing.height).toBeCloseTo(drawnTop, 5);
+  });
+
+  it("places HVAC and water towers on the main roof beside a penthouse", () => {
+    const kit = selectKit("b_sky_a", "tower", 700);
+    expect(kit.detailing.penthouse).toBe(true);
+    expect(kit.detailing.hvac).toBe(true);
+    const parts = emitBuildingParts({
+      id: "b_sky_a",
+      x: 0,
+      z: 0,
+      w: 4,
+      d: 4,
+      kit,
+      palette: paletteFor("go"),
+      facade: facadeParamsFromKit(700, "#d9ecec", "#38bdf8", kit.windowRhythm),
+    });
+    const roofParts = parts.filter((p) => p.kind.startsWith("roof_"));
+    const roofTop = Math.max(...roofParts.map((p) => p.y + p.sy / 2));
+    const penthouse = parts.find((p) => p.kind === "penthouse");
+    const hvac = parts.find((p) => p.kind === "hvac");
+    expect(penthouse).toBeDefined();
+    expect(hvac).toBeDefined();
+    if (!penthouse || !hvac) return;
+    expect(hvac.y - hvac.sy / 2).toBeCloseTo(roofTop, 5);
+    expect(penthouse.y - penthouse.sy / 2).toBeCloseTo(roofTop, 5);
+    if (kit.detailing.waterTower) {
+      const tower = parts.find((p) => p.kind === "water_tower");
+      expect(tower).toBeDefined();
+      if (tower) expect(tower.y - tower.sy / 2).toBeCloseTo(roofTop, 5);
+    }
+  });
+
+  it("includes penthouse and rooftop equipment in building height", () => {
+    const kit = selectKit("b_sky_a", "tower", 700);
+    const parts = emitBuildingParts({
+      id: "b_sky_a",
+      x: 0,
+      z: 0,
+      w: 4,
+      d: 4,
+      kit,
+      palette: paletteFor("go"),
+      facade: facadeParamsFromKit(700, "#d9ecec", "#38bdf8", kit.windowRhythm),
+    });
+    const drawnTop = Math.max(...parts.map((p) => p.y + p.sy / 2));
+    expect(kit.massing.height).toBeGreaterThanOrEqual(drawnTop - 1e-6);
+    expect(kit.massing.height).toBeCloseTo(drawnTop, 5);
   });
 });

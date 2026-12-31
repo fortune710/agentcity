@@ -27,7 +27,7 @@ export interface MassingProfile {
   roofHeight: number;
   /** Horizontal setback fraction for tower shoulders (0–0.35). */
   setback: number;
-  /** Total building height (plinth + ground + stories + roof). */
+  /** Total building height, including penthouse and rooftop equipment. */
   height: number;
 }
 
@@ -39,6 +39,10 @@ export interface KitSelection {
   detailing: KitDetailing;
   massing: MassingProfile;
 }
+
+export const PENTHOUSE_HEIGHT = 0.9;
+export const HVAC_HEIGHT = 0.35;
+export const WATER_TOWER_HEIGHT = 1.1;
 
 const HOUSE_ROOFS: RoofStyle[] = ["gable", "flat"];
 const MIDRISE_ROOFS: RoofStyle[] = ["flat", "mansard", "terraced"];
@@ -58,7 +62,7 @@ export function fnv1a64(id: string): bigint {
 }
 
 export function asArchetype(tier: string, loc = 0): Archetype {
-  if (tier === "supertall" || (tier === "tower" && loc >= 1200)) return "supertall";
+  if (tier === "supertall" || (tier === "tower" && loc >= 1500)) return "supertall";
   if (tier === "tower" || tier === "midrise" || tier === "house") return tier;
   return "house";
 }
@@ -94,7 +98,7 @@ export function massingFor(archetype: Archetype, loc: number, roof: RoofStyle): 
         storyHeight,
         roofHeight,
         setback: 0,
-        height: Math.max(2.4, height),
+        height,
       };
     }
     case "midrise": {
@@ -113,7 +117,7 @@ export function massingFor(archetype: Archetype, loc: number, roof: RoofStyle): 
         storyHeight,
         roofHeight,
         setback: 0.04,
-        height: Math.max(7, height),
+        height,
       };
     }
     case "tower": {
@@ -132,7 +136,7 @@ export function massingFor(archetype: Archetype, loc: number, roof: RoofStyle): 
         storyHeight,
         roofHeight,
         setback: 0.12,
-        height: Math.max(14, height),
+        height,
       };
     }
     case "supertall": {
@@ -149,7 +153,7 @@ export function massingFor(archetype: Archetype, loc: number, roof: RoofStyle): 
         storyHeight,
         roofHeight,
         setback: 0.18,
-        height: Math.max(36, height),
+        height,
       };
     }
   }
@@ -208,12 +212,29 @@ export function selectKit(buildingId: string, tier: string, loc = 80): KitSelect
   const roof = roofs[Number(h % BigInt(roofs.length))] ?? "flat";
   const windowRhythm = WINDOWS[Number((h >> 8n) % BigInt(WINDOWS.length))] ?? "tight";
   const variant = Number((h >> 16n) % 8n);
+  const detailing = detailingFor(archetype, h);
+  const massing = massingFor(archetype, loc, roof);
+  massing.height = kitTotalHeight(massing, detailing);
   return {
     archetype,
     roof,
     windowRhythm,
     variant,
-    detailing: detailingFor(archetype, h),
-    massing: massingFor(archetype, loc, roof),
+    detailing,
+    massing,
   };
+}
+
+/** Roof-top of the stacked kit, then the tallest rooftop part sitting on that roof. */
+export function kitTotalHeight(massing: MassingProfile, detailing: KitDetailing): number {
+  const roofTop =
+    massing.plinthHeight +
+    massing.groundHeight +
+    massing.stories * massing.storyHeight +
+    massing.roofHeight;
+  let top = roofTop;
+  if (detailing.penthouse) top = Math.max(top, roofTop + PENTHOUSE_HEIGHT);
+  if (detailing.hvac) top = Math.max(top, roofTop + HVAC_HEIGHT);
+  if (detailing.waterTower) top = Math.max(top, roofTop + WATER_TOWER_HEIGHT);
+  return top;
 }

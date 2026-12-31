@@ -1,6 +1,12 @@
 /** Emits instanced modular kit parts for a scene building. */
 
-import type { KitSelection, RoofStyle } from "./buildingKit";
+import {
+  HVAC_HEIGHT,
+  PENTHOUSE_HEIGHT,
+  WATER_TOWER_HEIGHT,
+  type KitSelection,
+  type RoofStyle,
+} from "./buildingKit";
 import type { Palette } from "./palettes";
 
 export type PartKind =
@@ -205,18 +211,19 @@ export function emitBuildingParts(b: PartSourceBuilding): BuildingPartInstance[]
     });
   }
   y += massing.roofHeight;
+  const roofY = y;
 
   if (detailing.penthouse) {
-    push("penthouse", 0.9, {
+    push("penthouse", PENTHOUSE_HEIGHT, {
       sx: b.w * 0.45,
       sz: b.d * 0.45,
       color: "#d6d3d1",
     });
-    y += 0.9;
   }
 
   if (detailing.hvac) {
-    push("hvac", 0.35, {
+    y = roofY;
+    push("hvac", HVAC_HEIGHT, {
       sx: Math.min(0.7, b.w * 0.35),
       sz: Math.min(0.55, b.d * 0.3),
       dx: b.w * 0.15,
@@ -226,7 +233,8 @@ export function emitBuildingParts(b: PartSourceBuilding): BuildingPartInstance[]
   }
 
   if (detailing.waterTower) {
-    push("water_tower", 1.1, {
+    y = roofY;
+    push("water_tower", WATER_TOWER_HEIGHT, {
       sx: 0.55,
       sz: 0.55,
       dx: -b.w * 0.2,
