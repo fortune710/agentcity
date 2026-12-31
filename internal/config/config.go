@@ -11,10 +11,11 @@ import (
 
 // Config holds user preferences for the AgentCity CLI.
 type Config struct {
-	Port              int      `yaml:"port"`
-	ScanRoots         []string `yaml:"scanRoots"`
-	SkipPersonalRoots []string `yaml:"skipPersonalRoots"`
-	Host              string   `yaml:"host"`
+	Port              int             `yaml:"port"`
+	ScanRoots         []string        `yaml:"scanRoots"`
+	SkipPersonalRoots []string        `yaml:"skipPersonalRoots"`
+	Host              string          `yaml:"host"`
+	Telemetry         TelemetryConfig `yaml:"telemetry"`
 }
 
 // Default returns the built-in configuration.
@@ -28,6 +29,7 @@ func Default() Config {
 			"Desktop",
 			"Library",
 		},
+		Telemetry: DefaultTelemetry(),
 	}
 }
 
@@ -66,8 +68,30 @@ func Load(path string) (Config, error) {
 	if len(cfg.SkipPersonalRoots) == 0 {
 		cfg.SkipPersonalRoots = Default().SkipPersonalRoots
 	}
+	if cfg.Telemetry.Host == "" {
+		cfg.Telemetry.Host = DefaultPostHogHost
+	}
 	applyEnv(&cfg)
 	return cfg, nil
+}
+
+// Save writes configuration to path, creating parent directories as needed.
+func Save(path string, cfg Config) error {
+	cleaned := filepath.Clean(path)
+	if err := os.MkdirAll(filepath.Dir(cleaned), 0o750); err != nil {
+		return fmt.Errorf("create config dir: %w", err)
+	}
+	if cfg.Telemetry.Host == "" {
+		cfg.Telemetry.Host = DefaultPostHogHost
+	}
+	data, err := yaml.Marshal(cfg)
+	if err != nil {
+		return fmt.Errorf("marshal config: %w", err)
+	}
+	if err := os.WriteFile(cleaned, data, 0o600); err != nil {
+		return fmt.Errorf("write config: %w", err)
+	}
+	return nil
 }
 
 func applyEnv(cfg *Config) {

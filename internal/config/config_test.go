@@ -46,3 +46,59 @@ func TestLoadMissingFileReturnsDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 4747, cfg.Port)
 }
+
+func TestDefaultPathUsesHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path, err := DefaultPath()
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(home, ".config", "agentcity", "config.yaml"), path)
+}
+
+func TestLoadInvalidYAML(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(":\n  - bad"), 0o600))
+	_, err := Load(path)
+	require.Error(t, err)
+}
+
+func TestLoadDirectoryPathErrors(t *testing.T) {
+	_, err := Load(t.TempDir())
+	require.Error(t, err)
+}
+
+func TestLoadFillsZeroValues(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("port: 0\nhost: \"\"\n"), 0o600))
+	cfg, err := Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, 4747, cfg.Port)
+	assert.Equal(t, "127.0.0.1", cfg.Host)
+	assert.NotEmpty(t, cfg.SkipPersonalRoots)
+	assert.Equal(t, DefaultPostHogHost, cfg.Telemetry.Host)
+}
+
+func TestHostEnvOverride(t *testing.T) {
+	t.Setenv("AGENTCITY_HOST", "0.0.0.0")
+	cfg, err := Load(filepath.Join(t.TempDir(), "missing.yaml"))
+	require.NoError(t, err)
+	assert.Equal(t, "0.0.0.0", cfg.Host)
+}
+
+func TestSaveCreatesParentAndDefaultHost(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a", "b", "config.yaml")
+	cfg := Default()
+	cfg.Telemetry.Host = ""
+	require.NoError(t, Save(path, cfg))
+	loaded, err := Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, DefaultPostHogHost, loaded.Telemetry.Host)
+}
+
+func TestSaveRejectsFileAsDirectory(t *testing.T) {
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "notadir")
+	require.NoError(t, os.WriteFile(blocker, []byte("x"), 0o600))
+	err := Save(filepath.Join(blocker, "config.yaml"), Default())
+	require.Error(t, err)
+}

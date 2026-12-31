@@ -25,6 +25,11 @@ jobs:
         with:
           version: v1.64.8
           args: ./...
+      - name: shellcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          shellcheck scripts/install.sh
 
   go-test:
     name: go-test

@@ -15,6 +15,9 @@ import (
 )
 
 func TestCLILogsCommandCompleted(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	core, logs := observer.New(zap.InfoLevel)
 	prev := logging.L()
 	logging.SetDefault(zap.New(core))
@@ -60,10 +63,12 @@ func TestCLIContinuesWhenLogDirUnavailable(t *testing.T) {
 	logging.ResetDefaultForTest()
 	t.Cleanup(logging.ResetDefaultForTest)
 	home := t.TempDir()
-	blocker := filepath.Join(home, ".config")
-	require.NoError(t, os.WriteFile(blocker, []byte("not-a-dir"), 0o600))
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	// Leave ~/.config/agentcity writable for consent/config, but block the log dir.
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".config", "agentcity"), 0o750))
+	blocker := filepath.Join(home, ".config", "agentcity", "logs")
+	require.NoError(t, os.WriteFile(blocker, []byte("not-a-dir"), 0o600))
 
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
@@ -71,4 +76,5 @@ func TestCLIContinuesWhenLogDirUnavailable(t *testing.T) {
 	cmd.SetArgs([]string{"version"})
 	require.NoError(t, cmd.Execute())
 	assert.Contains(t, stderr.String(), "logging init failed")
+	assert.Contains(t, stdout.String(), "agentcity")
 }

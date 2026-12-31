@@ -11,6 +11,7 @@ import (
 )
 
 func TestRootHelp(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 	cmd := NewRootCmd(stdout, stderr)
@@ -31,6 +32,7 @@ func TestRootHelp(t *testing.T) {
 }
 
 func TestVersionJSON(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 	cmd := NewRootCmd(stdout, stderr)
