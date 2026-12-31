@@ -56,7 +56,10 @@ void main() {
   vec3 albedo = mix(glass, wall, spandrel);
   albedo = mix(albedo, vAccent, floorLine * 0.35);
   float ndotl = max(dot(normalize(vNormal), normalize(uSunDirection)), 0.0);
-  float crease = pow(1.0 - abs(vNormal.y), 2.0) * 0.18;
+  float wallness = 1.0 - abs(vNormal.y);
+  float corner = min(abs(vNormal.x), abs(vNormal.z)) * wallness;
+  float crevice = pow(wallness, 2.0) * 0.22 + corner * 0.2;
+  float crease = crevice;
   vec3 lit = albedo * (uAmbient + ndotl * 0.85) * (1.0 - crease);
   fragColor = vec4(lit, 1.0);
 }

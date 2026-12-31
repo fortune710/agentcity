@@ -1,0 +1,31 @@
+# WebGL 2.0 effect parity
+
+This document records the WebGL 2.0 equivalents for every Miniature Metropolis effect in Design Plan §4.8. There are **zero silent drops**: each WebGPU-only technique has a first-class WebGL 2.0 path or a documented approximation.
+
+| Effect | WebGPU (Phase 1) | WebGL 2.0 (Phase 2, DEF-282) |
+| :--- | :--- | :--- |
+| Building kit & procedural facades | `InstancedMesh` + WGSL/TSL node facade shader | Same `InstancedMesh` kit with GLSL 300 es facade shading (`facadeMaterial.ts`) |
+| Tilt-shift depth of field | Node-based bokeh DOF pass | 2-pass separable Gaussian blur + vertical focal-band composite (`tiltShiftPass.ts`) |
+| Ambient occlusion | Screen-space GTAO/SSAO | Grounded contact-shadow decals (`contactShadows.ts`) plus procedural corner/crevice darkening in the facade shader. Half-res SSAO is reserved for when the FPS budget allows (DEF-283). |
+| Sun shadows | Soft VSM/PCF shadows | Request `PCFSoftShadowMap` with a fitted directional frustum (`shadows.ts`). three r186 remaps `PCFSoftShadowMap` to `PCFShadowMap` (still PCF soft shadows). Map resolution steps down when `reducedEffects` is on; FPS-driven step-down lands in DEF-283. |
+| Fire, smoke, extinguish & weather | High-count GPU particle nodes | Instanced billboard flame/smoke/steam plus rain/snow streak pools with hard caps (`particlePools.ts`) |
+| Water | Animated water material | GLSL 300 es water shader with time-based waves, sun lighting, and fresnel (`waterMaterial.ts`) |
+| Ambient traffic | Optional WebGPU compute | CPU typed-array lane updater writing `InstancedMesh` buffers (`trafficUpdater.ts`, DEF-280) |
+
+## Runtime flags
+
+- `?renderer=webgl2` selects the WebGL 2.0 path.
+- `?weather=clear|cloudy|rain|fog|snow|storm` pins weather for screenshots. The default in this PR is `rain` so precipitation is visible.
+- `?reducedEffects=on` lowers particle caps, shadow-map size, and tilt-shift blur radius.
+
+## Observability
+
+On mount the WebGL 2.0 scene posts:
+
+- `renderer.scene_initialized`
+- `renderer.effects_initialized` with `renderer: "webgl2"`, `browser`, `particle_cap`, `reduced_effects`, and active effect flags
+- `renderer.shader_error` if a WebGL program fails to compile
+
+## Status readability
+
+Fire, extinguish steam, crane flags, smolder, rain, and snow stay high-contrast. Weather never hides a failing-test fire: flame/smoke pools render above precipitation, and fog is not allowed to wash out status markers.
