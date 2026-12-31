@@ -47,6 +47,8 @@ export function createAdaptiveQuality(
   let tier: QualityTier = override ?? options.initial ?? "high";
   let belowSince: number | null = null;
   let aboveSince: number | null = null;
+  let upgradeHoldMs = STEP_UP_HOLD_MS;
+  let lastSteppedUpAt: number | null = null;
   const cityId = options.cityId ?? "cty_local";
 
   const sample = (fps: number, nowMs: number, _stats?: QualitySampleStats): QualitySampleResult => {
@@ -69,6 +71,10 @@ export function createAdaptiveQuality(
         if (next !== tier) {
           tier = next;
           steppedDown = true;
+          if (lastSteppedUpAt !== null && nowMs - lastSteppedUpAt <= 6000) {
+            upgradeHoldMs = Math.min(upgradeHoldMs * 2, 24_000);
+          }
+          lastSteppedUpAt = null;
         }
         belowSince = nowMs;
       }
@@ -76,11 +82,12 @@ export function createAdaptiveQuality(
       belowSince = null;
       if (aboveSince === null) {
         aboveSince = nowMs;
-      } else if (nowMs - aboveSince >= STEP_UP_HOLD_MS) {
+      } else if (nowMs - aboveSince >= upgradeHoldMs) {
         const next = nextHigherTier(tier);
         if (next !== tier) {
           tier = next;
           steppedUp = true;
+          lastSteppedUpAt = nowMs;
         }
         aboveSince = nowMs;
       }
@@ -100,6 +107,7 @@ export function createAdaptiveQuality(
       if (next) tier = next;
       belowSince = null;
       aboveSince = null;
+      lastSteppedUpAt = null;
     },
     sample,
     sampleAndLog: async (fps, nowMs, stats) => {

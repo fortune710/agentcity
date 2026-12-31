@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { aabbVisible, benchmarkCountFromQuery, qualityFromQuery } from "./perfBudget";
+import {
+  aabbVisible,
+  benchmarkCountFromQuery,
+  cameraFraming,
+  qualityFromQuery,
+  shouldUseCityDistrictLOD,
+} from "./perfBudget";
 
 describe("perfBudget helpers", () => {
   it("keeps overlapping AABBs and culls boxes outside the view", () => {
@@ -14,5 +20,21 @@ describe("perfBudget helpers", () => {
     expect(benchmarkCountFromQuery("?benchmark=1")).toBe(5000);
     expect(benchmarkCountFromQuery("?benchmark=5000")).toBe(5000);
     expect(benchmarkCountFromQuery("")).toBeNull();
+    expect(benchmarkCountFromQuery("?benchmark=0.5")).toBeNull();
+    expect(benchmarkCountFromQuery("?benchmark=1e100")).toBeNull();
+    expect(benchmarkCountFromQuery("?benchmark=10001")).toBeNull();
+    expect(benchmarkCountFromQuery("?benchmark=10000")).toBe(10000);
+  });
+
+  it("reframes the camera from the live city extent", () => {
+    const framing = cameraFraming({ cx: 80, cz: 40, span: 100 }, 120);
+    expect(framing.lookAt).toEqual([80, 0, 40]);
+    expect(framing.position[0]).toBeGreaterThan(80);
+    expect(framing.zoom).toBeLessThan(14);
+  });
+
+  it("keeps buildings visible at the fitted camera distance", () => {
+    expect(shouldUseCityDistrictLOD(140, 140)).toBe(false);
+    expect(shouldUseCityDistrictLOD(250, 140)).toBe(true);
   });
 });

@@ -1,12 +1,39 @@
 import { expect, test } from "@playwright/test";
 
+test.use({
+  launchOptions: {
+    headless: true,
+    args: ["--disable-unsafe-webgpu"],
+  },
+});
+
 test("webgl2 5k benchmark stays within draw-call budget and can step quality down", async ({
   page,
 }) => {
   await page.goto("/?renderer=webgl2&benchmark=5000");
   await expect(page.getByTestId("quality-badge")).toBeVisible();
   await expect(page.getByLabel("city hud")).toContainText("5000 buildings");
-  await page.waitForTimeout(2500);
+  const webgpuUsable = await page.evaluate(async () => {
+    const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<unknown> } }).gpu;
+    if (!gpu) return false;
+    try {
+      return Boolean(await gpu.requestAdapter());
+    } catch {
+      return false;
+    }
+  });
+  expect(webgpuUsable).toBe(false);
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(() => {
+          const perf = window.__AGENTCITY_PERF__;
+          if (!perf || perf.fps_avg <= 0) return 0;
+          return perf.visible_buildings;
+        }),
+      { timeout: 8000 },
+    )
+    .toBeGreaterThanOrEqual(4000);
   const sample = await page.evaluate(() => {
     const canvas = document.querySelector("canvas");
     const gl = canvas?.getContext("webgl2") ?? canvas?.getContext("webgl");

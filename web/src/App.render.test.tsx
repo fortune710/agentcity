@@ -95,4 +95,17 @@ describe("App city rendering", () => {
     expect(screen.getByLabelText("city hud")).toHaveTextContent("5000 buildings");
     expect(screen.getByTestId("quality-badge")).toBeInTheDocument();
   });
+
+  it("omits the quality badge on the WebGPU path that ignores quality tiers", async () => {
+    window.history.replaceState({}, "", "/?renderer=webgpu&quality=low");
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 202 }));
+    vi.resetModules();
+    const { App } = await import("./App");
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText("WebGPU")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("quality-badge")).not.toBeInTheDocument();
+  });
 });

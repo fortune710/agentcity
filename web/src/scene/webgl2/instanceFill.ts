@@ -1,4 +1,4 @@
-import { Matrix4, Quaternion, Vector3, type InstancedMesh } from "three";
+import { Color, Matrix4, Quaternion, Vector3, type InstancedMesh } from "three";
 import type { RoadGraph } from "../roadGraph";
 import type { CitySceneModel, SceneBuilding, SceneLot } from "./sceneModel";
 import { aabbVisible, estimateDrawCalls, type Aabb } from "./perfBudget";
@@ -10,6 +10,18 @@ const scratchScale = new Vector3();
 const yAxis = new Vector3(0, 1, 0);
 const xAxis = new Vector3(1, 0, 0);
 const scratchBox: Aabb = { minX: 0, minZ: 0, maxX: 0, maxZ: 0 };
+const scratchColor = new Color();
+
+const LOT_COLORS: Record<SceneLot["kind"], string> = {
+  plaza: "#d6d3d1",
+  cleared: "#c4b59a",
+  park: "#3f7d4e",
+  trees: "#3f7d4e",
+};
+
+function refreshBounds(mesh: InstancedMesh): void {
+  mesh.computeBoundingSphere();
+}
 
 export function fillBuildingMatrices(
   mesh: InstancedMesh,
@@ -37,6 +49,7 @@ export function fillBuildingMatrices(
   }
   mesh.instanceMatrix.needsUpdate = true;
   mesh.count = buildings.length;
+  refreshBounds(mesh);
   return visible;
 }
 
@@ -59,6 +72,7 @@ export function fillRoadMatrices(mesh: InstancedMesh, roads: RoadGraph): void {
   }
   mesh.count = i;
   mesh.instanceMatrix.needsUpdate = true;
+  refreshBounds(mesh);
 }
 
 export function fillLotMatrices(mesh: InstancedMesh, lots: SceneLot[]): void {
@@ -70,9 +84,12 @@ export function fillLotMatrices(mesh: InstancedMesh, lots: SceneLot[]): void {
     scratchScale.set(3.2, 3.2, 1);
     dummy.compose(scratchPos, scratchQuat, scratchScale);
     mesh.setMatrixAt(i, dummy);
+    mesh.setColorAt(i, scratchColor.set(LOT_COLORS[lot.kind]));
   }
   mesh.count = lots.length;
   mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  refreshBounds(mesh);
 }
 
 export function fillTreeMatrices(mesh: InstancedMesh, lots: SceneLot[]): number {
@@ -86,6 +103,7 @@ export function fillTreeMatrices(mesh: InstancedMesh, lots: SceneLot[]): number 
   }
   mesh.count = i;
   mesh.instanceMatrix.needsUpdate = true;
+  refreshBounds(mesh);
   return i;
 }
 
@@ -101,6 +119,7 @@ export function fillWaterMatrices(mesh: InstancedMesh, water: CitySceneModel["wa
   }
   mesh.count = water.length;
   mesh.instanceMatrix.needsUpdate = true;
+  refreshBounds(mesh);
 }
 
 export function fillMassingMatrices(mesh: InstancedMesh, model: CitySceneModel): void {
@@ -111,10 +130,13 @@ export function fillMassingMatrices(mesh: InstancedMesh, model: CitySceneModel):
     dummy.makeScale(district.w * 0.7, mass.height, district.d * 0.7);
     dummy.setPosition(district.x + district.w / 2, mass.height / 2, district.z + district.d / 2);
     mesh.setMatrixAt(i, dummy);
+    mesh.setColorAt(i, scratchColor.set(mass.color));
     i += 1;
   }
   mesh.count = i;
   mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  refreshBounds(mesh);
 }
 
 export function cityViewFromCamera(x: number, z: number, radius: number): Aabb {

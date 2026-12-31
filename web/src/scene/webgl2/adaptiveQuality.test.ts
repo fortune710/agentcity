@@ -73,6 +73,18 @@ describe("adaptiveQuality", () => {
     expect(quality.getTier()).toBe("medium");
   });
 
+  it("backs off after a failed quality upgrade instead of oscillating", () => {
+    const quality = createAdaptiveQuality({ initial: "medium" });
+    quality.sample(60, 0);
+    expect(quality.sample(60, 3000).tier).toBe("high");
+    quality.sample(30, 3100);
+    expect(quality.sample(30, 6100).tier).toBe("medium");
+    quality.sample(60, 6200);
+    expect(quality.sample(60, 9200).steppedUp).toBe(false);
+    expect(quality.getTier()).toBe("medium");
+    expect(quality.sample(60, 12_200).tier).toBe("high");
+  });
+
   it("emits renderer.quality_stepped_down with the required structured fields", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 202 });
     vi.stubGlobal("fetch", fetchMock);

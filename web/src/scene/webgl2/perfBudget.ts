@@ -7,6 +7,7 @@ export const STEP_DOWN_HOLD_MS = 3000;
 export const STEP_UP_HOLD_MS = 3000;
 export const MAX_DRAW_CALLS = 35;
 export const BENCHMARK_BUILDING_COUNT = 5000;
+export const MAX_BENCHMARK_BUILDINGS = 10_000;
 
 export type QualityTier = "high" | "medium" | "low";
 
@@ -113,5 +114,44 @@ export function benchmarkCountFromQuery(search: string): number | null {
   if (raw === "1" || raw === "true") return BENCHMARK_BUILDING_COUNT;
   const n = Number(raw);
   if (!Number.isFinite(n) || n <= 0) return null;
-  return Math.floor(n);
+  const count = Math.floor(n);
+  if (!Number.isSafeInteger(count) || count < 1 || count > MAX_BENCHMARK_BUILDINGS) return null;
+  return count;
+}
+
+export interface CityExtent {
+  cx: number;
+  cz: number;
+  span: number;
+}
+
+export interface CameraFraming {
+  position: [number, number, number];
+  lookAt: [number, number, number];
+  zoom: number;
+  camDist: number;
+}
+
+export function cameraFraming(extent: CityExtent, buildingCount: number): CameraFraming {
+  const camDist = Math.max(58, extent.span * 0.85);
+  const zoom = buildingCount > 80 ? Math.max(1.6, 420 / extent.span) : 14;
+  return {
+    position: [extent.cx + camDist, camDist * 0.9, extent.cz + camDist],
+    lookAt: [extent.cx, 0, extent.cz],
+    zoom,
+    camDist,
+  };
+}
+
+export function framingDistance(camDist: number): number {
+  return Math.hypot(camDist, camDist * 0.9, camDist);
+}
+
+/** Collapse to massing only after the camera pulls back past the fitted city view. */
+export function shouldUseCityDistrictLOD(
+  distanceToCenter: number,
+  fittedDistance: number,
+  lodDistance = 180,
+): boolean {
+  return distanceToCenter >= Math.max(lodDistance, fittedDistance * 1.35);
 }
