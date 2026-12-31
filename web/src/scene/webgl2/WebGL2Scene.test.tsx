@@ -91,7 +91,7 @@ describe("WebGL2Scene", () => {
 
   it("restores demo fire and flag visuals when tests are empty for cty_demo", () => {
     expect(DEMO_CITY_SNAPSHOT.cityId).toBe("cty_demo");
-    const visual = resolveVisualTests(DEMO_CITY_SNAPSHOT.cityId, {});
+    const visual = resolveVisualTests(DEMO_CITY_SNAPSHOT.cityId ?? "", {});
     expect(visual.b_go_main).toEqual({
       status: "fail",
       previous: "pass",
