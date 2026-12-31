@@ -11,11 +11,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/fortune710/agentcity/internal/config"
 	"github.com/fortune710/agentcity/internal/localserver"
 	"github.com/fortune710/agentcity/internal/protocol"
 	"github.com/fortune710/agentcity/internal/watcher"
-	"github.com/spf13/cobra"
 )
 
 func newUpCmd(stdout io.Writer) *cobra.Command {

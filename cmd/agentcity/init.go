@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/fortune710/agentcity/internal/city"
 	"github.com/spf13/cobra"
+
+	"github.com/fortune710/agentcity/internal/city"
 )
 
 func newInitCmd(stdout io.Writer) *cobra.Command {

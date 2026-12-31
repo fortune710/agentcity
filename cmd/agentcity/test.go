@@ -10,9 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/fortune710/agentcity/internal/cache"
 	"github.com/fortune710/agentcity/internal/tests"
-	"github.com/spf13/cobra"
 )
 
 func newTestCmd(stdout io.Writer) *cobra.Command {
@@ -44,7 +45,7 @@ func newTestCmd(stdout io.Writer) *cobra.Command {
 			st, transitions, ingestErr := tests.IngestReports(abs, reportDir, time.Now().UTC(), nil)
 			if ingestErr != nil {
 				if runErr != nil {
-					return fmt.Errorf("test command failed: %v; ingest: %w", runErr, ingestErr)
+					return fmt.Errorf("test command failed: %w; ingest: %w", runErr, ingestErr)
 				}
 				return ingestErr
 			}

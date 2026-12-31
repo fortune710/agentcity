@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/coder/websocket"
+
 	"github.com/fortune710/agentcity/internal/protocol"
 )
 

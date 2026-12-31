@@ -549,7 +549,9 @@ Deprioritized by Fortune on Dec 30 to a later phase (Phase 5) so v1 ships faster
 
 ## 14. Milestones (Aligned with Agreed Build Order)
 
-### Phase 1: Core Engine & Local Live Demo (MVP — Build First)
+*Observability note (Dec 30):* Structured logging via Uber Zap (`go.uber.org/zap`) in `internal/logging` with high-cardinality fields and OTLP/HTTP shipping to PostHog Logs (`/i/v1/logs`, opt-in on CLI via install/first-run consent and `agentcity telemetry on/off`, always-on for `cmd/server`) is retrofitted at the start of Phase 2 and carried through Phases 2–6.
+
+### Phase 1: Core Engine & Local Live Demo (MVP — Built First)
 *Goal: Ship a jaw-dropping local CLI + WebGPU city demo for Claudebender X launch.*
 - Go monorepo scaffold (`cmd/agentcity`, `internal/city`, `internal/scanner`, `internal/layout`, `internal/metrics`, `internal/watcher`, `internal/tests`, `internal/localserver`).
 - `agentcity init`, `scan` (skipping personal folders by default), `up` (port `4747` + fallback), `test`, `replan`, `doctor`.
@@ -559,10 +561,12 @@ Deprioritized by Fortune on Dec 30 to a later phase (Phase 5) so v1 ships faster
 - Embedded React + R3F + `three/webgpu` (WebGPU path) renderer with instanced Miniature Metropolis buildings, worker carry-move animation, click-to-diff drawer, live `fsnotify` floor growth, fire ignition, fail→pass extinguish + crane flag, and stale faded-flag / smoldering-fire states.
 - GoReleaser pipeline + Homebrew tap + curl installer.
 
-### Phase 2: Full WebGL 2.0 Miniature Metropolis Renderer (Local Server)
-*Goal: Deliver a first-class WebGL 2.0 render path for the Miniature Metropolis look on `agentcity up` so browsers without WebGPU get the complete experience.*
-- **Scope & deliverables:** Full WebGL 2.0 pipeline parity for the Miniature Metropolis scene (bevelled building kit, procedural facades, tilt-shift approximation, cranes, work trucks, random-default weather, parks, water, and fire/extinguish/flag test visuals), HUD renderer badge (`WebGPU` vs. `WebGL2`), `?renderer=webgl2` test flag, and documented WebGL 2.0 equivalents/approximations for every WebGPU-only effect (no silent drops; see `/AgentCity/AgentCity-Design-Integration-Plan.md` §4.8).
-- **Acceptance criteria:** Demo city renders accurately in a browser with WebGPU disabled, meets the ≥ 45 FPS target on the 5,000-building benchmark, displays the `WebGL2` HUD badge, and documents every effect equivalent or graceful approximation.
+### Phase 2: Logging Foundation & Full WebGL 2.0 Miniature Metropolis Renderer (Local Server)
+*Goal: Retrofit structured Zap/PostHog observability with opt-in CLI telemetry consent and deliver a first-class WebGL 2.0 render path for Miniature Metropolis on `agentcity up`.*
+- **Repo rules, linting & CodeRabbit (`NEW-2.00`, delivered early against `main`):** Root `AGENTS.md` + `CLAUDE.md` git symlink, `.coderabbit.yaml` (`base_branches: [".*"]`, `drafts: false`), strict frontend ESLint/TS/Prettier (`react-hooks/error-boundaries`, `react/no-array-index-key`, `noUncheckedIndexedAccess`), and Go `golangci-lint` (including `forbidigo`) enforced in CI.
+- **Logging foundation:** `internal/logging` (Uber Zap + `otelzap` + `otlploghttp` → PostHog `/i/v1/logs`, rotating local log file for `doctor`, Phase 1 retrofit) + install-time/first-run CLI telemetry consent prompt and `agentcity telemetry on/off/status`.
+- **WebGL 2.0 deliverables:** Full WebGL 2.0 pipeline parity for the Miniature Metropolis scene (bevelled building kit, procedural facades, tilt-shift approximation, cranes, work trucks, random-default weather, parks, water, and fire/extinguish/flag test visuals), HUD renderer badge (`WebGPU` vs. `WebGL2`), `?renderer=webgl2` test flag, and documented WebGL 2.0 equivalents/approximations for every WebGPU-only effect (no silent drops; see `/AgentCity/AgentCity-Design-Integration-Plan.md` §4.8).
+- **Acceptance criteria:** Demo city renders accurately in a browser with WebGPU disabled, meets the ≥ 45 FPS target on the 5,000-building benchmark, displays the `WebGL2` HUD badge, and ships Phase 2 structured logs to PostHog Logs.
 
 ### Phase 3: Multi-Agent Hooks & Live Construction (Agent Plugins 1.1 + Claude Code + Native Fallbacks)
 *Goal: Real-time agent intent across every major coding agent — worker walks to the file and starts the crane BEFORE the edit lands.*
@@ -570,22 +574,29 @@ Deprioritized by Fortune on Dec 30 to a later phase (Phase 5) so v1 ships faster
 - Primary **Agent Plugins 1.1** plugin (`hooks.json` with `file.modify` invoking `agentcity hook`) covering Codex, GitHub Copilot, Google Antigravity, Grok Build (formerly Cursor), and Kiro.
 - Dedicated **Claude Code** HTTP adapter (`.claude/settings.json` → `POST /hooks/claude`).
 - Native fallback adapters (Codex `apply_patch` parser, Antigravity `TargetFile`, Grok Build/Cursor `version: 1`) written automatically by `agentcity init --hooks` for every detected agent.
-- "Follow Agent" cinematic camera mode for recording demos.
+- "Follow Agent" cinematic camera mode, per-building FIFO animation queue, local random-default weather & time of day, and Phase 3 Zap/PostHog observability.
+- **Background auto-tracking service (`NEW-3.1`):** Per-user daemon (`launchd` LaunchAgent on macOS, `systemd` user unit on Linux, Task Scheduler logon task on Windows) registered at install/first-run, `~/.agentcity/registry.json` auto-updated by `agentcity init`/`untrack`, rate-limited project discovery, single-process multi-city watcher + local renderer + logged-in-only auto-sync (Phase 4), and `agentcity daemon status|start|stop|enable|disable`.
 
-### Phase 4: Remote Backend, MongoDB Sync & Multiplayer (v1 Online)
+### Phase 4: Remote Backend, MongoDB Sync, Multiplayer & VPS Deployment (v1 Online)
 *Goal: Shareable online cities and teammate avatars with zero GitHub App friction (git & non-git folders supported).*
-- `cmd/server` Go backend + **MongoDB** (`users`, `cities`, `buildings`, `metrics`, `city_versions`; indexes `{ownerId:1}` and unique `{cityId:1, buildingId:1}`) + **Redis pub/sub** for live presence.
+- `cmd/server` Go backend + **MongoDB** (`users`, `cities`, `buildings`, `metrics`, `city_versions`; indexes `{ownerId:1}` and unique `{cityId:1, buildingId:1}`) + **Redis pub/sub** for live presence, with always-on server Zap/PostHog log shipping.
 - GitHub OAuth device flow (`agentcity login` / `logout` with OS keychain storage, headless/SSH URL+code fallback, owner/member write AuthZ).
 - Sync protocol: gzipped `POST /v1/cities` (issuing `cityId` written back to `city.json`, optional normalized `repo`, default `visibility: "private"`), `GET /v1/cities/{id}/head`, JSON Patch `PATCH /v1/cities/{id}` with `409 Conflict` merge/retry, optional debounced `--auto-sync`, and offline queue.
 - Self-reported metrics (`loc`, `language`, `tier`, `bytes`, `blobSha`/content hash) with server sanity checks, rate limits, and self-reported UI badge.
-- Multiplayer WebSocket presence (teammate avatars exploring shared cities) + `members: [{userId, role}]`.
+- Multiplayer WebSocket presence (teammate avatars exploring shared cities) + `members: [{userId, role}]` + shared-VPS production deployment mirroring `fortune710/speaker-swarm`.
 
-### Phase 5: GitHub App, Server-Side Verification & Public Leaderboards (Later — Deprioritized Dec 30)
+### Phase 5: Product Analytics with PostHog
+*Goal: Measure end-to-end activation, renderer/platform adoption, and collaboration using PostHog with strict privacy and opt-in CLI consent.*
+- Canonical event taxonomy (`cli_installed`, `city_initialized`, `city_rendered`, `renderer_selected`, `hook_installed`, `agent_session_seen`, `sync_completed`, `city_viewed`) with zero file contents/paths/PII.
+- `github.com/posthog/posthog-go/v2` on `cmd/server` and opt-in CLI (sharing Phase 2's telemetry consent); `posthog-js` in `web/` with privacy-first defaults.
+- CLI-to-GitHub identity stitching (`alias`/`identify`), PostHog feature flags with offline fallbacks, and activation/renderer/retention dashboards.
+
+### Phase 6: GitHub App, Server-Side Verification & Public Leaderboards (Later — Deprioritized Dec 30)
 *Goal: Cryptographically verified cities, always-fresh online repos, PR overlays, and verified leaderboards.*
 - **GitHub App** + ephemeral sandbox shallow-clone recount using `internal/metrics` and stored `blobSha`s, upgrading git-backed cities from `self_reported` to `verified` with **no data-model change**.
 - **Ed25519 layout signing** for verified cities.
 - **Push webhooks** to keep online cities updated while laptops are offline.
-- **PR construction-zone overlays**, OSS **Data Bots**, and verified public leaderboards.
+- **PR construction-zone overlays**, OSS **Data Bots**, verified public leaderboards, and Phase 6 Zap/PostHog observability.
 
 ---
 

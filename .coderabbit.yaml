@@ -6,8 +6,9 @@ reviews:
     enabled: true
     drafts: false
     auto_incremental_review: true
+    # Review PRs against any base branch (main, stacked def-*, feat/*, etc.).
     base_branches:
-      - "^def-[0-9]+-.*$"  # extends default branch (main) so stacked PRs targeting stack branches are reviewed
+      - ".*"
 
   path_instructions:
     - path: "**/*.go"

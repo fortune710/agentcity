@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 
-export type DemoModeProps = {
+export interface DemoModeProps {
   enabled: boolean;
   onOrbitTick?: (angle: number) => void;
-};
+}
 
 /** Chrome-free recording mode with a scripted camera orbit preset. */
 export function DemoMode({ enabled, onOrbitTick }: DemoModeProps) {
@@ -19,7 +19,9 @@ export function DemoMode({ enabled, onOrbitTick }: DemoModeProps) {
         return next;
       });
     }, 32);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+    };
   }, [enabled, onOrbitTick]);
 
   if (!enabled) return null;

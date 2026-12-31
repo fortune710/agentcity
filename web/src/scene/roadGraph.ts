@@ -1,14 +1,31 @@
-export type Vec2 = { x: number; z: number };
+export interface Vec2 {
+  x: number;
+  z: number;
+}
 
-export type RoadNode = { id: string; pos: Vec2 };
-export type RoadEdge = { id: string; from: string; to: string; arterial: boolean };
+export interface RoadNode {
+  id: string;
+  pos: Vec2;
+}
+export interface RoadEdge {
+  id: string;
+  from: string;
+  to: string;
+  arterial: boolean;
+}
 
-export type DistrictBounds = { id: string; x: number; z: number; w: number; d: number };
+export interface DistrictBounds {
+  id: string;
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+}
 
-export type RoadGraph = {
+export interface RoadGraph {
   nodes: RoadNode[];
   edges: RoadEdge[];
-};
+}
 
 /** Deterministic road network from district bounds + roadWidth. */
 export function buildRoadGraph(districts: DistrictBounds[], roadWidth: number): RoadGraph {
@@ -24,13 +41,17 @@ export function buildRoadGraph(districts: DistrictBounds[], roadWidth: number): 
       { x: d.x + d.w + pad, z: d.z + d.d + pad },
       { x: d.x - pad, z: d.z + d.d + pad },
     ];
-    const ids = corners.map((_, i) => `${d.id}_c${i}`);
+    const ids = corners.map((_, i) => `${d.id}_c${String(i)}`);
     for (let i = 0; i < 4; i++) {
-      nodes.push({ id: ids[i], pos: corners[i] });
+      const from = ids[i];
+      const to = ids[(i + 1) % 4];
+      const pos = corners[i];
+      if (from === undefined || to === undefined || pos === undefined) continue;
+      nodes.push({ id: from, pos });
       edges.push({
-        id: `${d.id}_e${i}`,
-        from: ids[i],
-        to: ids[(i + 1) % 4],
+        id: `${d.id}_e${String(i)}`,
+        from,
+        to,
         arterial: true,
       });
     }
@@ -52,6 +73,7 @@ export function buildRoadGraph(districts: DistrictBounds[], roadWidth: number): 
     for (let j = i + 1; j < sorted.length; j++) {
       const a = sorted[i];
       const b = sorted[j];
+      if (!a || !b) continue;
       const aCenter = districtCenter(a);
       const bCenter = districtCenter(b);
       const dx = aCenter.x - bCenter.x;
@@ -69,8 +91,11 @@ export function buildRoadGraph(districts: DistrictBounds[], roadWidth: number): 
     let best: { a: DistrictBounds; b: DistrictBounds; dist: number } | null = null;
     for (let i = 0; i < components.length; i++) {
       for (let j = i + 1; j < components.length; j++) {
-        for (const a of components[i]) {
-          for (const b of components[j]) {
+        const left = components[i];
+        const right = components[j];
+        if (!left || !right) continue;
+        for (const a of left) {
+          for (const b of right) {
             const dist = Math.hypot(
               districtCenter(a).x - districtCenter(b).x,
               districtCenter(a).z - districtCenter(b).z,
@@ -78,7 +103,8 @@ export function buildRoadGraph(districts: DistrictBounds[], roadWidth: number): 
             if (
               !best ||
               dist < best.dist ||
-              (dist === best.dist && districtPairKey(a.id, b.id) < districtPairKey(best.a.id, best.b.id))
+              (dist === best.dist &&
+                districtPairKey(a.id, b.id) < districtPairKey(best.a.id, best.b.id))
             ) {
               best = { a, b, dist };
             }
@@ -134,15 +160,16 @@ function facingCorners(
             [`${a.id}_c1`, `${b.id}_c2`],
           ];
   }
-  let best = pairs[0];
+  let best = pairs[0] ?? [`${a.id}_c0`, `${b.id}_c0`];
   let bestDist = Infinity;
   for (const pair of pairs) {
-    const from = nodeMap.get(pair[0])!;
-    const to = nodeMap.get(pair[1])!;
-    const dist = Math.hypot(from.pos.x - to.pos.x, from.pos.z - to.pos.z);
-    if (dist < bestDist) {
+    const from = nodeMap.get(pair[0]);
+    const to = nodeMap.get(pair[1]);
+    if (!from || !to) continue;
+    const distance = Math.hypot(from.pos.x - to.pos.x, from.pos.z - to.pos.z);
+    if (distance < bestDist) {
       best = pair;
-      bestDist = dist;
+      bestDist = distance;
     }
   }
   return best;
@@ -191,10 +218,14 @@ export function findPath(graph: RoadGraph, fromId: string, toId: string): string
     adj.set(e.to, [...(adj.get(e.to) ?? []), e.from]);
   }
 
+  const fromNode = nodeMap.get(fromId);
+  const toNode = nodeMap.get(toId);
+  if (!fromNode || !toNode) return null;
+
   const open = new Set([fromId]);
   const came = new Map<string, string>();
   const gScore = new Map<string, number>([[fromId, 0]]);
-  const fScore = new Map<string, number>([[fromId, heuristic(nodeMap.get(fromId)!, nodeMap.get(toId)!)]]);
+  const fScore = new Map<string, number>([[fromId, heuristic(fromNode, toNode)]]);
 
   while (open.size) {
     let current = "";
@@ -208,14 +239,16 @@ export function findPath(graph: RoadGraph, fromId: string, toId: string): string
     }
     if (current === toId) return reconstruct(came, current);
     open.delete(current);
+    const currentNode = nodeMap.get(current);
+    if (!currentNode) continue;
     for (const neighbor of adj.get(current) ?? []) {
-      const tentative =
-        (gScore.get(current) ?? Infinity) +
-        dist(nodeMap.get(current)!, nodeMap.get(neighbor)!);
+      const neighborNode = nodeMap.get(neighbor);
+      if (!neighborNode) continue;
+      const tentative = (gScore.get(current) ?? Infinity) + dist(currentNode, neighborNode);
       if (tentative < (gScore.get(neighbor) ?? Infinity)) {
         came.set(neighbor, current);
         gScore.set(neighbor, tentative);
-        fScore.set(neighbor, tentative + heuristic(nodeMap.get(neighbor)!, nodeMap.get(toId)!));
+        fScore.set(neighbor, tentative + heuristic(neighborNode, toNode));
         open.add(neighbor);
       }
     }
@@ -234,7 +267,9 @@ function dist(a: RoadNode, b: RoadNode): number {
 function reconstruct(came: Map<string, string>, current: string): string[] {
   const path = [current];
   while (came.has(current)) {
-    current = came.get(current)!;
+    const prev = came.get(current);
+    if (prev === undefined) break;
+    current = prev;
     path.unshift(current);
   }
   return path;

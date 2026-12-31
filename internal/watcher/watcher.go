@@ -9,8 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fortune710/agentcity/internal/scanner"
 	"github.com/fsnotify/fsnotify"
+
+	"github.com/fortune710/agentcity/internal/scanner"
 )
 
 type fileMeta struct {

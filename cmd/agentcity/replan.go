@@ -7,9 +7,10 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/spf13/cobra"
+
 	"github.com/fortune710/agentcity/internal/city"
 	"github.com/fortune710/agentcity/internal/layout"
-	"github.com/spf13/cobra"
 )
 
 func newReplanCmd(stdout io.Writer) *cobra.Command {

@@ -6,14 +6,14 @@ export function shouldUseDistrictLOD(cameraDistance: number): boolean {
   return cameraDistance >= DISTRICT_LOD_DISTANCE;
 }
 
-export type DistrictMassing = {
+export interface DistrictMassing {
   districtId: string;
   height: number;
   color: string;
-};
+}
 
 export function mergeDistrictMassing(
-  buildings: Array<{ districtId: string; loc: number; language: string }>,
+  buildings: { districtId: string; loc: number; language: string }[],
   palette: (lang: string) => { accent: string },
 ): DistrictMassing[] {
   const groups = new Map<string, { loc: number; language: string; count: number }>();

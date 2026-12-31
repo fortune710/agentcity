@@ -1,9 +1,9 @@
-export type HudProps = {
+export interface HudProps {
   cityName: string;
   buildingCount: number;
   renderer: "webgpu" | "webgl2";
   demo?: boolean;
-};
+}
 
 export function Hud({ cityName, buildingCount, renderer, demo }: HudProps) {
   if (demo) return null;

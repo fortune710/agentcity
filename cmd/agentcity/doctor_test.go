@@ -9,9 +9,10 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/fortune710/agentcity/internal/city"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/fortune710/agentcity/internal/city"
 )
 
 func TestDoctorHealthyEnvironment(t *testing.T) {

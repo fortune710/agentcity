@@ -13,9 +13,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/fortune710/agentcity/internal/protocol"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/fortune710/agentcity/internal/protocol"
 )
 
 func TestListenBindsLoopbackDefaultPort(t *testing.T) {
@@ -280,8 +281,11 @@ func TestWebSocketAllowsEmptyOrigin(t *testing.T) {
 	srv := startServer(t, Options{Port: 0})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, "ws://"+srv.Addr()+"/ws", nil)
+	conn, resp, err := websocket.Dial(ctx, "ws://"+srv.Addr()+"/ws", nil)
 	require.NoError(t, err)
+	if resp != nil && resp.Body != nil {
+		t.Cleanup(func() { _ = resp.Body.Close() })
+	}
 	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
 	env := readEnvelope(ctx, t, conn)
 	assert.Equal(t, protocol.TypeCitySnapshot, env.Type)
@@ -305,10 +309,13 @@ func originFor(srv *Server) string {
 func dialWS(ctx context.Context, t *testing.T, srv *Server, origin string) *websocket.Conn {
 	t.Helper()
 	u := "ws://" + srv.Addr() + "/ws"
-	conn, _, err := websocket.Dial(ctx, u, &websocket.DialOptions{
+	conn, resp, err := websocket.Dial(ctx, u, &websocket.DialOptions{
 		HTTPHeader: http.Header{"Origin": []string{origin}},
 	})
 	require.NoError(t, err)
+	if resp != nil && resp.Body != nil {
+		t.Cleanup(func() { _ = resp.Body.Close() })
+	}
 	return conn
 }
 

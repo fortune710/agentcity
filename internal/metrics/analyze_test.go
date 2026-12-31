@@ -23,4 +23,3 @@ func TestCountLOCYAMLJSON(t *testing.T) {
 	assert.Equal(t, 1, CountLOC("a.yaml", []byte("# c\nkey: 1\n")))
 	assert.Equal(t, 2, CountLOC("a.json", []byte("{\n}\n")))
 }
-

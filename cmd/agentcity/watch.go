@@ -10,8 +10,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/fortune710/agentcity/internal/watcher"
 	"github.com/spf13/cobra"
+
+	"github.com/fortune710/agentcity/internal/watcher"
 )
 
 func newWatchCmd(stdout io.Writer) *cobra.Command {

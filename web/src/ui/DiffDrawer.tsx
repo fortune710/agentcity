@@ -1,9 +1,9 @@
-export type DiffHunk = {
+export interface DiffHunk {
   header: string;
   lines: string[];
-};
+}
 
-export type DiffDrawerProps = {
+export interface DiffDrawerProps {
   open: boolean;
   buildingId: string;
   path: string;
@@ -11,9 +11,17 @@ export type DiffDrawerProps = {
   hunks?: DiffHunk[];
   preview?: string;
   onClose: () => void;
-};
+}
 
-export function DiffDrawer({ open, buildingId, path, mode, hunks = [], preview, onClose }: DiffDrawerProps) {
+export function DiffDrawer({
+  open,
+  buildingId,
+  path,
+  mode,
+  hunks = [],
+  preview,
+  onClose,
+}: DiffDrawerProps) {
   if (!open) return null;
   return (
     <aside className="diff-drawer" role="dialog" aria-label={`Diff for ${path}`}>

@@ -122,7 +122,7 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 		// for missing old paths, the FileSpec with same hash is the move target.
 		prevHashToBuilding = map[string]city.Building{}
 		// We don't have old hashes; use caller FileSpec hashes for current files and
-		// match by: if old path gone and a new path has hash that was... 
+		// match by: if old path gone and a new path has hash that was...
 		// For tests, hashes are provided on FileSpec; when path changes but hash same,
 		// find old building whose path is absent and new file with that building's implied hash.
 		oldByPath := map[string]city.Building{}

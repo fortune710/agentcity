@@ -1,22 +1,12 @@
 /** Miniature Metropolis architectural tints keyed by canonical language ID. */
 export type LanguageId =
-  | "go"
-  | "ts"
-  | "tsx"
-  | "js"
-  | "py"
-  | "rs"
-  | "sql"
-  | "md"
-  | "json"
-  | "yaml"
-  | "other";
+  "go" | "ts" | "tsx" | "js" | "py" | "rs" | "sql" | "md" | "json" | "yaml" | "other";
 
-export type Palette = {
+export interface Palette {
   facade: string;
   accent: string;
   roof: string;
-};
+}
 
 const PALETTES: Record<LanguageId, Palette> = {
   go: { facade: "#d9ecec", accent: "#38bdf8", roof: "#0e7490" },

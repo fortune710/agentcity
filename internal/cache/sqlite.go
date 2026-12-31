@@ -7,8 +7,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/fortune710/agentcity/internal/tests"
 	_ "modernc.org/sqlite" // SQLite driver registration for database/sql
+
+	"github.com/fortune710/agentcity/internal/tests"
 )
 
 // DefaultThreshold is the building count above which SQLite is used.

@@ -29,10 +29,25 @@ make build         # build web + static agentcity binary
 
 ```text
 cmd/agentcity/     # Cobra CLI entrypoint
-internal/          # city, scanner, metrics, layout, watcher, tests, localserver, …
+internal/          # city, scanner, metrics, layout, watcher, tests, localserver, logging, …
 web/               # React + Vite + R3F frontend (embedded via //go:embed)
 schemas/           # city.json JSON Schema
+docs/plans/        # Phase implementation plans
 ```
+
+### Telemetry & PostHog Logs (opt-in)
+
+AgentCity ships structured Zap logs to a local rotating file always, and to **PostHog Logs** over OTLP/HTTP **only when the user opts in**. Never source code or file contents.
+
+| Knob            | Name                                                                                               | Notes                                                                                                            |
+| :-------------- | :------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
+| Runtime token   | `AGENTCITY_POSTHOG_TOKEN`                                                                          | `phc_` **project** token. Never a `phx_` personal key. Shipping is a no-op if unset.                             |
+| Runtime host    | `AGENTCITY_POSTHOG_HOST`                                                                           | Default `https://us.i.posthog.com` (EU: `https://eu.i.posthog.com`). Path `/i/v1/logs`.                          |
+| Release embed   | GitHub Actions secret `POSTHOG_PROJECT_TOKEN`                                                      | GoReleaser **ldflags** embed the `phc_` project token into release binaries (safe to embed; still never `phx_`). |
+| CI verification | `POSTHOG_TEST_PROJECT_TOKEN`                                                                       | Optional secret for automated PostHog Logs checks.                                                               |
+| Consent         | `AGENTCITY_TELEMETRY=on\|off`, `agentcity telemetry on\|off\|status`, installer / first-run prompt | Consent **gates all shipping**. CI / non-TTY defaults to off.                                                    |
+
+See `AGENTS.md` and `docs/plans/Phase-2-Implementation-Plan.md` for the full observability contract.
 
 ## License
 
