@@ -69,6 +69,7 @@ export function createWsStore(options: {
   let socket: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let closedByUser = false;
+  let awaitingSnapshot = true;
   let state: WsState = {
     connected: false,
     snapshotSeq: 0,
@@ -89,6 +90,9 @@ export function createWsStore(options: {
   };
   const applyEvent = (env: WsEnvelope) => {
     if (env.type === "city.snapshot") {
+      const snapshotSeq = env.snapshotSeq ?? env.seq ?? 0;
+      if (!awaitingSnapshot && snapshotSeq <= state.lastSeq) return;
+      awaitingSnapshot = false;
       const payload = (env.payload ?? {}) as {
         name?: string;
         cityId?: string;
@@ -96,7 +100,6 @@ export function createWsStore(options: {
         districts?: SnapshotDistrict[];
         buildings?: SnapshotBuilding[];
       };
-      const snapshotSeq = env.snapshotSeq ?? env.seq ?? 0;
       setState({
         snapshotSeq,
         lastSeq: env.seq ?? snapshotSeq,
@@ -109,7 +112,7 @@ export function createWsStore(options: {
       return;
     }
     const seq = env.seq ?? 0;
-    if (seq <= state.snapshotSeq) return;
+    if (awaitingSnapshot || seq <= state.lastSeq) return;
     if (env.type === "building.updated") {
       const p = env.payload as {
         buildingId: string;
@@ -171,6 +174,7 @@ export function createWsStore(options: {
   };
   const connect = () => {
     closedByUser = false;
+    awaitingSnapshot = true;
     socket = new SocketImpl(options.url);
     socket.onopen = () => {
       setState({ connected: true });

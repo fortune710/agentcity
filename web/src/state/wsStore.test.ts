@@ -46,6 +46,54 @@ afterEach(() => {
 });
 
 describe("wsStore", () => {
+  it("ignores duplicate and out-of-order events after a newer event", () => {
+    const store = createWsStore({
+      url: "ws://127.0.0.1:4747/ws",
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    });
+    store.connect();
+    latest().emit({
+      type: "city.snapshot",
+      seq: 1,
+      payload: { buildings: [{ id: "b_abc", language: "go", tier: "house", loc: 1 }] },
+    });
+    latest().emit({
+      type: "building.updated",
+      seq: 3,
+      payload: { buildingId: "b_abc", newLoc: 3 },
+    });
+    latest().emit({
+      type: "building.updated",
+      seq: 2,
+      payload: { buildingId: "b_abc", newLoc: 2 },
+    });
+    latest().emit({
+      type: "building.updated",
+      seq: 3,
+      payload: { buildingId: "b_abc", newLoc: 4 },
+    });
+    latest().emit({ type: "city.snapshot", seq: 2, payload: { name: "stale" } });
+    expect(store.getState().buildings[0]?.loc).toBe(3);
+    expect(store.getState().lastSeq).toBe(3);
+    store.disconnect();
+  });
+
+  it("accepts a lower sequence snapshot after the server restarts", () => {
+    vi.useFakeTimers();
+    const store = createWsStore({
+      url: "ws://127.0.0.1:4747/ws",
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+      reconnectMs: 25,
+    });
+    store.connect();
+    latest().emit({ type: "city.snapshot", seq: 50, payload: { name: "before" } });
+    latest().close();
+    vi.advanceTimersByTime(25);
+    latest().emit({ type: "city.snapshot", seq: 1, payload: { name: "after" } });
+    expect(store.getState().cityName).toBe("after");
+    expect(store.getState().lastSeq).toBe(1);
+    store.disconnect();
+  });
   it("hydrates city state from city.snapshot", () => {
     const store = createWsStore({
       url: "ws://127.0.0.1:4747/ws",
