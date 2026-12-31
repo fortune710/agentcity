@@ -66,6 +66,7 @@ export function createWsStore(options: {
   const SocketImpl = options.WebSocketImpl ?? WebSocket;
   const reconnectMs = options.reconnectMs ?? 500;
   const listeners = new Set<() => void>();
+  const eventListeners = new Set<(event: WsEnvelope) => void>();
   let socket: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let closedByUser = false;
@@ -86,6 +87,11 @@ export function createWsStore(options: {
     state = { ...state, ...patch };
     listeners.forEach((fn) => {
       fn();
+    });
+  };
+  const notifyEvent = (event: WsEnvelope) => {
+    eventListeners.forEach((listener) => {
+      listener(event);
     });
   };
   const applyEvent = (env: WsEnvelope) => {
@@ -109,6 +115,7 @@ export function createWsStore(options: {
         districts: payload.districts ?? [],
         buildings: payload.buildings ?? [],
       });
+      notifyEvent(env);
       return;
     }
     const seq = env.seq ?? 0;
@@ -133,6 +140,7 @@ export function createWsStore(options: {
             : b,
         ),
       });
+      notifyEvent(env);
       return;
     }
     if (env.type === "building.test") {
@@ -155,6 +163,7 @@ export function createWsStore(options: {
           },
         },
       });
+      notifyEvent(env);
       return;
     }
     if (env.type === "diff.response") {
@@ -168,9 +177,11 @@ export function createWsStore(options: {
           diff: p.diff,
         },
       });
+      notifyEvent(env);
       return;
     }
     setState({ lastSeq: seq });
+    notifyEvent(env);
   };
   const connect = () => {
     closedByUser = false;
@@ -215,6 +226,10 @@ export function createWsStore(options: {
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    subscribeEvents(listener: (event: WsEnvelope) => void) {
+      eventListeners.add(listener);
+      return () => eventListeners.delete(listener);
     },
   };
 }

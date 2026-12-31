@@ -46,6 +46,23 @@ afterEach(() => {
 });
 
 describe("wsStore", () => {
+  it("notifies event listeners only for accepted frames and supports unsubscribe", () => {
+    const store = createWsStore({
+      url: "ws://127.0.0.1:4747/ws",
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    });
+    const listener = vi.fn<(event: WsEnvelope) => void>();
+    const unsubscribe = store.subscribeEvents(listener);
+    store.connect();
+    latest().emit({ type: "city.snapshot", seq: 1, payload: {} });
+    latest().emit({ type: "building.updated", seq: 2, payload: { buildingId: "a", newLoc: 5 } });
+    latest().emit({ type: "building.updated", seq: 2, payload: { buildingId: "a", newLoc: 9 } });
+    expect(listener.mock.calls.map(([event]) => event.seq)).toEqual([1, 2]);
+    unsubscribe();
+    latest().emit({ type: "building.updated", seq: 3, payload: { buildingId: "a", newLoc: 10 } });
+    expect(listener).toHaveBeenCalledTimes(2);
+    store.disconnect();
+  });
   it("ignores duplicate and out-of-order events after a newer event", () => {
     const store = createWsStore({
       url: "ws://127.0.0.1:4747/ws",

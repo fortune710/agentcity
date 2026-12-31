@@ -10,6 +10,7 @@ import {
 } from "./scene/webgl2/perfBudget";
 import { DEMO_CITY_SNAPSHOT } from "./scene/webgl2/sceneModel";
 import { createWsStore, type WsState } from "./state/wsStore";
+import { createTestAnimationController } from "./state/testAnimationController";
 import { DemoMode } from "./ui/DemoMode";
 import { DiffDrawer } from "./ui/DiffDrawer";
 import { isDemoQuery } from "./ui/demoQuery";
@@ -40,19 +41,65 @@ function useCityConnection() {
     [],
   );
   const [city, setCity] = useState<WsState>(store.getState());
+  const [testOverrides, setTestOverrides] = useState<WsState["tests"]>({});
 
   useEffect(() => {
+    const animations = createTestAnimationController();
+    let needsReset = true;
+    let wasConnected = false;
+    let ticker: number | null = null;
+    let lastTick = 0;
+    const stopTicker = () => {
+      if (ticker !== null) window.clearInterval(ticker);
+      ticker = null;
+    };
+    const startTicker = () => {
+      if (ticker !== null || !animations.hasWork()) return;
+      lastTick = performance.now();
+      ticker = window.setInterval(() => {
+        const now = performance.now();
+        if (animations.advance(now - lastTick)) setTestOverrides(animations.overrides());
+        lastTick = now;
+        if (!animations.hasWork()) stopTicker();
+      }, 50);
+    };
     const unsub = store.subscribe(() => {
-      setCity(store.getState());
+      const next = store.getState();
+      if (wasConnected && !next.connected) needsReset = true;
+      wasConnected = next.connected;
+      setCity(next);
+    });
+    const unsubEvents = store.subscribeEvents((event) => {
+      if (event.type === "city.snapshot") {
+        const reset = needsReset;
+        if (reset) animations.reset();
+        needsReset = false;
+        const next = store.getState();
+        const buildingIds = next.buildings.map((building) => building.id);
+        animations.snapshot(next.snapshotSeq, buildingIds);
+        if (reset) animations.restore(next.tests, buildingIds);
+        setTestOverrides(animations.overrides());
+        if (!animations.hasWork()) stopTicker();
+      } else if (event.type === "building.test") {
+        const payload = event.payload as { id?: string; buildingId?: string } | undefined;
+        const id = payload?.buildingId ?? payload?.id ?? "";
+        const test = store.getState().tests[id];
+        if (test && animations.testResult(id, event.seq ?? 0, test)) {
+          setTestOverrides(animations.overrides());
+          startTicker();
+        }
+      }
     });
     store.connect();
     return () => {
       unsub();
+      unsubEvents();
+      stopTicker();
       store.disconnect();
     };
   }, [store]);
 
-  return { store, city };
+  return { store, city, testOverrides };
 }
 
 function useDetectedRenderer(): RendererBackend | null {
@@ -97,7 +144,7 @@ function CityDiff({ city, onClose }: { city: WsState; onClose: () => void }) {
 
 export function App() {
   const demo = useMemo(() => isDemoQuery(), []);
-  const { store, city } = useCityConnection();
+  const { store, city, testOverrides } = useCityConnection();
   const renderer = useDetectedRenderer();
   const benchmarkCount = useMemo(
     () => benchmarkCountFromQuery(typeof window === "undefined" ? "" : window.location.search),
@@ -149,7 +196,7 @@ export function App() {
           <CityCanvas
             renderer={renderer}
             snapshot={snapshot}
-            tests={city.tests}
+            tests={{ ...city.tests, ...testOverrides }}
             onPick={(buildingId) => {
               store.requestDiff(buildingId);
             }}
