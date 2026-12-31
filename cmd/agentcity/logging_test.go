@@ -15,6 +15,9 @@ import (
 )
 
 func TestCLILogsCommandCompleted(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	core, logs := observer.New(zap.InfoLevel)
 	prev := logging.L()
 	logging.SetDefault(zap.New(core))

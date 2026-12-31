@@ -15,6 +15,12 @@ import (
 
 type startTimeKey struct{}
 
+var (
+	telemetryFlag string
+	logInst       *logging.Instance
+	ownedLogger   bool
+)
+
 // NewRootCmd constructs the agentcity Cobra root command with injectable writers.
 func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	root := &cobra.Command{
@@ -24,48 +30,70 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			state, err := prepareConsent(cmd)
+			if err != nil {
+				return err
+			}
 			if !logging.HasDefault() {
-				_, err := logging.Init(logging.Options{
+				inst, initErr := logging.Init(logging.Options{
 					Level:         os.Getenv("AGENTCITY_LOG_LEVEL"),
 					CLIVersion:    version,
-					ShipToPostHog: os.Getenv("AGENTCITY_TELEMETRY") == "on",
+					UserID:        state.cfg.Telemetry.InstallID,
+					ShipToPostHog: state.enabled,
+					PostHogHost:   state.cfg.Telemetry.Host,
 				})
-				if err != nil {
-					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "logging init failed: %v\n", err)
+				if initErr != nil {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "logging init failed: %v\n", initErr)
 					logging.SetDefault(zap.NewNop())
+				} else {
+					logInst = inst
+					ownedLogger = true
 				}
 			}
+			logConsent(state)
 			ctx := logging.IntoContext(cmd.Context(), logging.L())
 			ctx = contextWithStart(ctx, time.Now())
 			cmd.SetContext(ctx)
-			logging.L().Info("cli.command_started",
-				zap.String("event", "cli.command_started"),
-				zap.String("command", cmd.Name()),
-			)
+			if cmd.Name() != "hook" {
+				logging.L().Info("cli.command_started",
+					zap.String("event", "cli.command_started"),
+					zap.String("command", cmd.Name()),
+				)
+			}
 			return nil
 		},
 		PersistentPostRun: func(cmd *cobra.Command, args []string) {
-			start, _ := cmd.Context().Value(startTimeKey{}).(time.Time)
-			logging.L().Info("cli.command_completed",
-				zap.String("event", "cli.command_completed"),
-				zap.String("command", cmd.Name()),
-				zap.Int64("duration_ms", time.Since(start).Milliseconds()),
-			)
+			if cmd.Name() != "hook" {
+				start, _ := cmd.Context().Value(startTimeKey{}).(time.Time)
+				logging.L().Info("cli.command_completed",
+					zap.String("event", "cli.command_completed"),
+					zap.String("command", cmd.Name()),
+					zap.Int64("duration_ms", time.Since(start).Milliseconds()),
+				)
+			}
 			_ = logging.L().Sync()
+			if ownedLogger && logInst != nil {
+				_ = logInst.Shutdown(context.Background())
+				logInst = nil
+				ownedLogger = false
+				logging.ResetDefault()
+			}
 		},
 	}
 	root.SetOut(stdout)
 	root.SetErr(stderr)
+	root.PersistentFlags().StringVar(&telemetryFlag, "telemetry", "", "Override telemetry consent for this run: on|off")
 
 	root.AddCommand(newVersionCmd(stdout))
 	root.AddCommand(newInitCmd(stdout))
 	root.AddCommand(newScanCmd(stdout))
 	root.AddCommand(newUpCmd(stdout))
 	root.AddCommand(newWatchCmd(stdout))
-	root.AddCommand(newStubCmd("hook", "Forward agent hook payloads to the local server"))
+	root.AddCommand(newHookCmd())
 	root.AddCommand(newTestCmd(stdout))
 	root.AddCommand(newReplanCmd(stdout))
 	root.AddCommand(newDoctorCmd(stdout))
+	root.AddCommand(newTelemetryCmd(stdout))
 
 	return root
 }

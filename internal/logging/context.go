@@ -50,13 +50,18 @@ func HasDefault() bool {
 	return defaultSet
 }
 
-// ResetDefaultForTest restores the process logger to its unset state.
-func ResetDefaultForTest() {
+// ResetDefault restores the nop logger and clears the installed-default flag.
+func ResetDefault() {
 	defaultMu.Lock()
 	defaultLogger = zap.NewNop()
 	defaultSet = false
 	defaultInst = nil
 	defaultMu.Unlock()
+}
+
+// ResetDefaultForTest restores the process logger to its unset state.
+func ResetDefaultForTest() {
+	ResetDefault()
 }
 
 // IntoContext stores logger on ctx.

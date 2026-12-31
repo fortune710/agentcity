@@ -32,6 +32,7 @@ vet:
 
 lint-go: vet
 	golangci-lint run $(GO_PACKAGES)
+	@if command -v shellcheck >/dev/null 2>&1; then shellcheck scripts/install.sh; else echo "shellcheck not installed; skip"; fi
 
 lint-web:
 	cd $(WEB_DIR) && $(NPM) ci && $(NPM) run lint && $(NPM) run typecheck
