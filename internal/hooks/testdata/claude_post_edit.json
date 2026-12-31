@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "PostToolUse",
+  "session_id": "claude_sess_3",
+  "cwd": "/city",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "README.md"
+  }
+}

@@ -67,7 +67,7 @@ func NewNormalizer(opts Options) *Normalizer {
 
 // DefaultNormalizer registers built-in adapters (stub + portable).
 func DefaultNormalizer(opts Options) *Normalizer {
-	builtins := []Adapter{StubAdapter{}, PortableAdapter{}}
+	builtins := []Adapter{StubAdapter{}, PortableAdapter{}, ClaudeAdapter{}}
 	opts.Adapters = append(builtins, opts.Adapters...)
 	return NewNormalizer(opts)
 }

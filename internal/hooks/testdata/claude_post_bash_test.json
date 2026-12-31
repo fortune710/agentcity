@@ -1,0 +1,8 @@
+{
+  "hook_event_name": "PostToolUse",
+  "session_id": "claude_sess_4",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "go test ./internal/hooks/..."
+  }
+}

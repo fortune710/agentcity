@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "claude_sess_1",
+  "cwd": "/city",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "internal/hooks/claude.go"
+  }
+}
