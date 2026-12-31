@@ -41,6 +41,8 @@ describe("App city rendering", () => {
   afterEach(() => {
     FakeSocket.instances = [];
     vi.unstubAllGlobals();
+    // @ts-expect-error test cleanup for optional WebGPU probe
+    delete navigator.gpu;
     window.history.replaceState({}, "", "/");
   });
 
@@ -100,11 +102,15 @@ describe("App city rendering", () => {
     window.history.replaceState({}, "", "/?renderer=webgpu&quality=low");
     vi.stubGlobal("WebSocket", FakeSocket);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 202 }));
+    Object.defineProperty(navigator, "gpu", {
+      configurable: true,
+      value: { requestAdapter: async () => ({}) },
+    });
     vi.resetModules();
     const { App } = await import("./App");
     render(<App />);
     await waitFor(() => {
-      expect(screen.getByText("WebGPU")).toBeInTheDocument();
+      expect(screen.getByTestId("renderer-badge")).toHaveTextContent("WebGPU");
     });
     expect(screen.queryByTestId("quality-badge")).not.toBeInTheDocument();
   });
