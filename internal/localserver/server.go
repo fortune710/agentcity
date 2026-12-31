@@ -30,20 +30,22 @@ func DefaultPreferences() Preferences {
 
 // Options configures the local HTTP + WebSocket server.
 type Options struct {
-	Host        string
-	Port        int
-	Snapshot    protocol.CitySnapshot
-	Root        string
-	Preferences Preferences
+	Host          string
+	Port          int
+	Snapshot      protocol.CitySnapshot
+	Root          string
+	Preferences   Preferences
+	CitiesHandler http.HandlerFunc
 }
 
 // Server is a localhost-only city server.
 type Server struct {
-	hub   *Hub
-	ln    net.Listener
-	http  *http.Server
-	port  int
-	prefs Preferences
+	hub           *Hub
+	ln            net.Listener
+	http          *http.Server
+	port          int
+	prefs         Preferences
+	citiesHandler http.HandlerFunc
 }
 
 // Listen binds 127.0.0.1 and falls back to the next free port when needed.
@@ -59,12 +61,26 @@ func Listen(opts Options) (*Server, error) {
 	if prefs.Weather == "" {
 		prefs = DefaultPreferences()
 	}
-	s := &Server{hub: NewHub(opts.Snapshot, opts.Root), ln: ln, port: port, prefs: prefs}
+	s := &Server{
+		hub:           NewHub(opts.Snapshot, opts.Root),
+		ln:            ln,
+		port:          port,
+		prefs:         prefs,
+		citiesHandler: opts.CitiesHandler,
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	mux.HandleFunc("/api/preferences", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(s.prefs)
+	})
+	mux.HandleFunc("/api/cities", func(w http.ResponseWriter, r *http.Request) {
+		if s.citiesHandler != nil {
+			s.citiesHandler(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("[]"))
 	})
 	mux.HandleFunc("/ws", s.handleWS)
 	mux.Handle("/", spaHandler())
@@ -106,7 +122,13 @@ func (s *Server) Close() error {
 	s.hub.closeAll()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	return s.http.Shutdown(ctx)
+	err := s.http.Shutdown(ctx)
+	// Shutdown closes the listener, but an explicit Close makes the port
+	// reusable immediately for subsequent tests that rebind the same address.
+	if s.ln != nil {
+		_ = s.ln.Close()
+	}
+	return err
 }
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {

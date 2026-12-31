@@ -8,7 +8,15 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["dist", "coverage", "playwright-report", "test-results", "eslint.config.js"],
+    ignores: [
+      "dist",
+      "coverage",
+      "playwright-report",
+      "test-results",
+      "e2e/**",
+      "playwright.config.ts",
+      "eslint.config.js",
+    ],
   },
   {
     extends: [
