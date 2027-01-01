@@ -29,5 +29,9 @@ func lockFile(path string, wait bool) (func(), error) {
 		}
 		return nil, fmt.Errorf("lock file: %w", err)
 	}
-	return func() { _ = f.Close() }, nil
+	// Closing alone can release the lock late.
+	return func() {
+		_ = windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, &windows.Overlapped{})
+		_ = f.Close()
+	}, nil
 }

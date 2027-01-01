@@ -57,7 +57,11 @@ type Registry struct {
 // DefaultDir is $AGENTCITY_HOME, else ~/.agentcity, else the OS config dir.
 func DefaultDir() (string, error) {
 	if dir := os.Getenv("AGENTCITY_HOME"); dir != "" {
-		return dir, nil
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			return "", fmt.Errorf("resolve AGENTCITY_HOME: %w", err)
+		}
+		return abs, nil
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		return filepath.Join(home, ".agentcity"), nil
@@ -128,7 +132,9 @@ func refresh(c *City, cityID string, source Source) bool {
 // Untrack removes a city by folder or cityId and remembers the folder so that
 // discovery does not add it again.
 func (r *Registry) Untrack(pathOrID string) ([]City, error) {
-	byID := strings.HasPrefix(pathOrID, cityIDPrefix)
+	// A folder can be named like an id.
+	info, statErr := os.Stat(pathOrID)
+	byID := strings.HasPrefix(pathOrID, cityIDPrefix) && (statErr != nil || !info.IsDir())
 	path := ""
 	if !byID {
 		var err error
@@ -165,13 +171,14 @@ func (r *Registry) Untrack(pathOrID string) ([]City, error) {
 	return removed, err
 }
 
-// PruneMissing drops cities whose city.json no longer exists.
+// PruneMissing forgets discovered cities whose city.json is gone, which
+// discovery finds again if it returns. Cities the user added are kept.
 func (r *Registry) PruneMissing() ([]City, error) {
 	var removed []City
 	err := r.update(func(doc *registryDoc) bool {
 		doc.Cities = slices.DeleteFunc(doc.Cities, func(c City) bool {
 			_, err := os.Stat(cityFile(c.Path))
-			gone := errors.Is(err, fs.ErrNotExist)
+			gone := c.Source == SourceDiscovery && errors.Is(err, fs.ErrNotExist)
 			if gone {
 				removed = append(removed, c)
 			}
@@ -234,6 +241,11 @@ func (r *Registry) stamp() string {
 func (r *Registry) read() (registryDoc, error) {
 	doc := registryDoc{Version: registryVersion}
 	data, err := os.ReadFile(r.Path())
+	// Windows can refuse a read while another process replaces the file.
+	for attempt := 0; err != nil && !errors.Is(err, fs.ErrNotExist) && runtime.GOOS == "windows" && attempt < 50; attempt++ {
+		time.Sleep(10 * time.Millisecond)
+		data, err = os.ReadFile(r.Path())
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return doc, nil
 	}
@@ -261,6 +273,9 @@ func (r *Registry) update(change func(*registryDoc) bool) error {
 	if err != nil {
 		return err
 	}
+	if doc.Version > registryVersion {
+		return fmt.Errorf("%s was written by a newer agentcity (version %d); update this one", r.Path(), doc.Version)
+	}
 	if !change(&doc) {
 		return nil
 	}
@@ -279,6 +294,9 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
 	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Sync() // or a power cut can leave an empty file behind
+	}
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
 	}
@@ -323,11 +341,22 @@ func resolveExisting(abs string) string {
 	return filepath.Join(resolveExisting(parent), filepath.Base(abs))
 }
 
+// foldCase is set where the default filesystem ignores letter case.
+var foldCase = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+
+// samePath reports whether two resolved paths name one folder. Spellings that
+// differ only in case are checked on disk, because a volume can be
+// case-sensitive; when either is gone they count as the same.
 func samePath(a, b string) bool {
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(a, b)
+	if a == b {
+		return true
 	}
-	return a == b
+	if !foldCase || !strings.EqualFold(a, b) {
+		return false
+	}
+	infoA, errA := os.Stat(a)
+	infoB, errB := os.Stat(b)
+	return errA != nil || errB != nil || os.SameFile(infoA, infoB)
 }
 
 func cityFile(root string) string { return filepath.Join(root, ".agentcity", "city.json") }

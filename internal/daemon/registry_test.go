@@ -131,23 +131,99 @@ func TestUntrackUnknownCityIDFails(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestPruneMissingDropsDeletedFolders(t *testing.T) {
+func TestPruneMissingForgetsOnlyWhatDiscoveryCanFindAgain(t *testing.T) {
 	reg := Open(t.TempDir())
 	parent := t.TempDir()
-	gone := newCityDir(t, parent, "gone", "")
+	found := newCityDir(t, parent, "found", "")
+	added := newCityDir(t, parent, "added", "")
 	kept := newCityDir(t, parent, "kept", "")
-	for _, c := range []string{gone, kept} {
-		_, err := reg.Register(c, "", SourceInit)
-		require.NoError(t, err)
-	}
-	require.NoError(t, os.RemoveAll(gone))
+	_, err := reg.Register(found, "", SourceDiscovery)
+	require.NoError(t, err)
+	_, err = reg.Register(added, "", SourceInit)
+	require.NoError(t, err)
+	_, err = reg.Register(kept, "", SourceDiscovery)
+	require.NoError(t, err)
+	// A branch switch or an unmounted drive can hide city.json for a while.
+	require.NoError(t, os.RemoveAll(found))
+	require.NoError(t, os.RemoveAll(added))
 
 	removed, err := reg.PruneMissing()
 	require.NoError(t, err)
-	assert.Equal(t, []string{gone}, paths(removed))
+	assert.Equal(t, []string{found}, paths(removed))
 	got, err := reg.List()
 	require.NoError(t, err)
-	assert.Equal(t, []string{kept}, paths(got))
+	assert.Equal(t, []string{added, kept}, paths(got), "what the user added stays")
+}
+
+func foldingCase(t *testing.T) {
+	t.Helper()
+	was := foldCase
+	foldCase = true
+	t.Cleanup(func() { foldCase = was })
+}
+
+func TestAnotherSpellingOfAnUntrackedFolderStaysUntracked(t *testing.T) {
+	foldingCase(t) // macOS and Windows treat Code and code as one folder
+	reg := Open(t.TempDir())
+	parent := t.TempDir()
+	city := newCityDir(t, parent, "Alpha", "")
+	_, err := reg.Register(city, "", SourceInit)
+	require.NoError(t, err)
+	_, err = reg.Untrack(city)
+	require.NoError(t, err)
+
+	other := filepath.Join(filepath.Dir(city), "alpha")
+	if _, err := os.Stat(other); err != nil {
+		require.NoError(t, os.RemoveAll(city)) // a case-sensitive disk
+	}
+	added, err := reg.Register(other, "", SourceDiscovery)
+	require.NoError(t, err)
+	assert.False(t, added)
+}
+
+func TestFoldersDifferingOnlyInCaseAreKeptApart(t *testing.T) {
+	foldingCase(t)
+	parent := t.TempDir()
+	upper := newCityDir(t, parent, "Alpha", "")
+	if _, err := os.Stat(filepath.Join(parent, "alpha")); err == nil {
+		t.Skip("case-insensitive filesystem")
+	}
+	lower := newCityDir(t, parent, "alpha", "")
+	reg := Open(t.TempDir())
+	for _, c := range []string{upper, lower} {
+		added, err := reg.Register(c, "", SourceInit)
+		require.NoError(t, err)
+		assert.True(t, added)
+	}
+}
+
+func TestNewerRegistryIsNeverRewritten(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "registry.json")
+	newer := `{"version":2,"cities":[],"somethingNew":true}`
+	require.NoError(t, os.WriteFile(path, []byte(newer), 0o600))
+
+	_, err := Open(home).Register(newCityDir(t, t.TempDir(), "alpha", ""), "", SourceInit)
+	require.Error(t, err)
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, newer, string(raw))
+}
+
+func TestUntrackAFolderNamedLikeACityID(t *testing.T) {
+	reg := Open(t.TempDir())
+	parent := t.TempDir()
+	city := newCityDir(t, parent, "cty_demo", "")
+	_, err := reg.Register(city, "", SourceInit)
+	require.NoError(t, err)
+	cwd, err := os.Getwd()
+	require.NoError(t, err)
+	require.NoError(t, os.Chdir(parent))
+	t.Cleanup(func() { require.NoError(t, os.Chdir(cwd)) })
+
+	removed, err := reg.Untrack("cty_demo")
+	require.NoError(t, err)
+	assert.Equal(t, []string{city}, paths(removed))
 }
 
 func TestCorruptRegistryIsNeverOverwritten(t *testing.T) {
@@ -192,10 +268,13 @@ func TestWatchSignalsChangesFromAnotherHandle(t *testing.T) {
 }
 
 func TestDefaultDir(t *testing.T) {
+	// The daemon and the CLI run in different folders, so the path is absolute.
 	t.Setenv("AGENTCITY_HOME", filepath.Join("custom", "dir"))
 	dir, err := DefaultDir()
 	require.NoError(t, err)
-	assert.Equal(t, filepath.Join("custom", "dir"), dir)
+	want, err := filepath.Abs(filepath.Join("custom", "dir"))
+	require.NoError(t, err)
+	assert.Equal(t, want, dir)
 
 	home := t.TempDir()
 	t.Setenv("AGENTCITY_HOME", "")
