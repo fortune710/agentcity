@@ -4,7 +4,6 @@ import (
 	"math"
 	"path"
 	"sort"
-	"strings"
 
 	"go.uber.org/zap"
 
@@ -24,6 +23,7 @@ type FileSpec struct {
 type PackOptions struct {
 	SpareRatio float64
 	RoadWidth  float64
+	MemoryKey  string // the city's folder, which keeps its memory apart
 }
 
 // Pack places buildings deterministically, preserving existing IDs/positions.
@@ -168,7 +168,11 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 		_ = oldByPath
 	}
 
-	mem := takeMemory(prev)
+	mem := takeMemory(opts.MemoryKey, prev)
+	present := map[string]bool{}
+	for _, f := range files {
+		present[f.Path] = true
+	}
 	claimed := map[string]bool{} // building IDs claimed
 	resultBuildings := []city.Building{}
 	districtFiles := map[string][]FileSpec{}
@@ -206,7 +210,7 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 				b.Footprint = city.Footprint{W: f.Footprint.W, D: f.Footprint.D}
 				mem[f.Path] = f.Hash
 				mem[b.ID] = f.Hash
-			} else if oldPath, old := findByHash(mem, prev, f.Hash); old != nil {
+			} else if oldPath, old := findByHash(mem, prev, f.Hash, present, claimed); old != nil {
 				b = *old
 				if pinned[b.ID] {
 					// stay put, update path only
@@ -276,7 +280,7 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 	}
 
 	out.Buildings = resultBuildings
-	storeMemory(out, mem)
+	storeMemory(opts.MemoryKey, out, mem)
 	logging.L().Info("layout.built",
 		zap.String("event", "layout.built"),
 		zap.String("city_id", out.CityID),
@@ -289,12 +293,14 @@ func sameDir(a, b string) bool {
 	return path.Dir(a) == path.Dir(b)
 }
 
-func findByHash(mem map[string]string, prev *city.City, hash string) (string, *city.Building) {
+// findByHash returns the building of a file that has moved: its old path is
+// gone, and no other file has taken it. A copy gets a building of its own.
+func findByHash(mem map[string]string, prev *city.City, hash string, present, claimed map[string]bool) (string, *city.Building) {
 	if prev == nil {
 		return "", nil
 	}
 	for _, b := range prev.Buildings {
-		if b.LotStatus != "occupied" || b.Path == nil {
+		if b.LotStatus != "occupied" || b.Path == nil || present[*b.Path] || claimed[b.ID] {
 			continue
 		}
 		if mem[b.ID] == hash || mem[*b.Path] == hash {
@@ -354,21 +360,24 @@ func claimSpare(d *city.District, fp metrics.Footprint) city.Pos {
 	return city.Pos{X: lot.X, Z: lot.Z}
 }
 
-// memory is stored in a package map keyed by city pointer identity — for tests we use Name|CityID key.
+// memoryStore keeps, for each city this process has laid out, the content hash
+// last seen for its files and buildings, which is how a move is recognised.
 var memoryStore = map[string]map[string]string{}
 
-func memoryKey(c *city.City) string {
+// memoryKey includes the folder, because two cities can share a name and have
+// no cityId.
+func memoryKey(folder string, c *city.City) string {
 	if c == nil {
 		return ""
 	}
-	return c.Name + "|" + c.CityID
+	return folder + "|" + c.Name + "|" + c.CityID
 }
 
-func takeMemory(prev *city.City) map[string]string {
+func takeMemory(folder string, prev *city.City) map[string]string {
 	if prev == nil {
 		return map[string]string{}
 	}
-	if m, ok := memoryStore[memoryKey(prev)]; ok {
+	if m, ok := memoryStore[memoryKey(folder, prev)]; ok {
 		cp := map[string]string{}
 		for k, v := range m {
 			cp[k] = v
@@ -378,7 +387,6 @@ func takeMemory(prev *city.City) map[string]string {
 	return map[string]string{}
 }
 
-func storeMemory(c *city.City, mem map[string]string) {
-	memoryStore[memoryKey(c)] = mem
-	_ = strings.Builder{}
+func storeMemory(folder string, c *city.City, mem map[string]string) {
+	memoryStore[memoryKey(folder, c)] = mem
 }
