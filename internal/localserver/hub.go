@@ -3,6 +3,7 @@ package localserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -57,6 +58,16 @@ func (h *Hub) encodeLocked(env protocol.Envelope) []byte {
 func (h *Hub) Broadcast(env protocol.Envelope) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if env.Type == protocol.TypeCitySnapshot {
+		var snapshot *protocol.CitySnapshot
+		if err := json.Unmarshal(env.Payload, &snapshot); err != nil {
+			return fmt.Errorf("decode city snapshot: %w", err)
+		}
+		if snapshot == nil {
+			return fmt.Errorf("decode city snapshot: expected object")
+		}
+		h.snapshot = *snapshot
+	}
 	raw := h.encodeLocked(env)
 	for c := range h.clients {
 		select {
@@ -103,8 +114,11 @@ func (h *Hub) replyDiff(c *client, data []byte) {
 	}
 	body, _ := json.Marshal(h.preview(req.BuildingID))
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := h.clients[c]; !ok {
+		return
+	}
 	raw := h.encodeLocked(protocol.Envelope{Type: protocol.TypeDiffResponse, Payload: body})
-	h.mu.Unlock()
 	select {
 	case c.send <- raw:
 	default:
@@ -113,7 +127,10 @@ func (h *Hub) replyDiff(c *client, data []byte) {
 
 func (h *Hub) preview(buildingID string) protocol.DiffResponse {
 	resp := protocol.DiffResponse{BuildingID: buildingID}
-	for _, b := range h.snapshot.Buildings {
+	h.mu.Lock()
+	buildings := append([]protocol.SnapshotBuilding(nil), h.snapshot.Buildings...)
+	h.mu.Unlock()
+	for _, b := range buildings {
 		if b.ID != buildingID {
 			continue
 		}

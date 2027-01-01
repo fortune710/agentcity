@@ -148,3 +148,63 @@ func TestSlowClientDoesNotBlockBroadcast(t *testing.T) {
 		t.Fatal("broadcast blocked on slow client")
 	}
 }
+
+func TestReconnectReceivesMostRecentlyBroadcastSnapshot(t *testing.T) {
+	srv := startServer(t, Options{Port: 0, Snapshot: protocol.CitySnapshot{Name: "old"}})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	first := dialWS(ctx, t, srv, originFor(srv))
+	_ = readEnvelope(ctx, t, first)
+	newSnapshot := protocol.CitySnapshot{Name: "new", Buildings: []protocol.SnapshotBuilding{{ID: "b_new", Path: "new.go"}}}
+	payload, err := json.Marshal(newSnapshot)
+	require.NoError(t, err)
+	require.NoError(t, srv.Broadcast(protocol.Envelope{Type: protocol.TypeCitySnapshot, Payload: payload}))
+	broadcast := readEnvelope(ctx, t, first)
+	require.NoError(t, first.Close(websocket.StatusNormalClosure, ""))
+	second := dialWS(ctx, t, srv, originFor(srv))
+	defer func() { _ = second.Close(websocket.StatusNormalClosure, "") }()
+	reconnected := readEnvelope(ctx, t, second)
+	var got protocol.CitySnapshot
+	require.NoError(t, json.Unmarshal(reconnected.Payload, &got))
+	assert.Equal(t, newSnapshot, got)
+	assert.Greater(t, reconnected.SnapshotSeq, broadcast.Seq)
+}
+
+func TestInvalidSnapshotDoesNotReplaceCurrentState(t *testing.T) {
+	hub := NewHub(protocol.CitySnapshot{Name: "valid"}, "")
+	for _, payload := range []string{`null`, `{"buildings":false}`, `{`} {
+		require.Error(t, hub.Broadcast(protocol.Envelope{Type: protocol.TypeCitySnapshot, Payload: json.RawMessage(payload)}))
+	}
+	assert.Equal(t, "valid", hub.snapshot.Name)
+	assert.Zero(t, hub.seq)
+}
+
+func TestReplyDiffAfterClientDropDoesNotSend(t *testing.T) {
+	hub := NewHub(protocol.CitySnapshot{Name: "demo"}, "")
+	client := &client{send: make(chan []byte, 1)}
+	hub.mu.Lock()
+	hub.clients[client] = struct{}{}
+	hub.drop(client)
+	hub.mu.Unlock()
+	request := []byte(`{"type":"diff.request","payload":{"buildingId":"b_a"}}`)
+	require.NotPanics(t, func() { hub.replyDiff(client, request) })
+	assert.Zero(t, hub.seq)
+}
+
+func TestPreviewWhileSnapshotsUpdate(t *testing.T) {
+	hub := NewHub(protocol.CitySnapshot{Buildings: []protocol.SnapshotBuilding{{ID: "b_a", Path: "a.go"}}}, "")
+	payload := json.RawMessage(`{"buildings":[{"id":"b_b","path":"b.go","language":"go","tier":"house"}]}`)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 100; i++ {
+			_ = hub.Broadcast(protocol.Envelope{Type: protocol.TypeCitySnapshot, Payload: payload})
+		}
+	}()
+	for i := 0; i < 100; i++ {
+		_ = hub.preview("b_b")
+	}
+	wg.Wait()
+	assert.Equal(t, "b.go", hub.preview("b_b").Path)
+}
