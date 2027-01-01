@@ -33,6 +33,19 @@ func registerCity(ctx context.Context, path, cityID string, source daemon.Source
 	}
 }
 
+// cityURL points the daemon's viewer at the city in path.
+func cityURL(url, path string) string {
+	dir, err := daemon.DefaultDir()
+	if err != nil {
+		return url
+	}
+	id, err := daemon.Open(dir).ViewID(path)
+	if err != nil || id == "" {
+		return url
+	}
+	return url + "?city=" + id
+}
+
 // daemonURL is where the running daemon serves, or "".
 func daemonURL() string {
 	dir, err := daemon.DefaultDir()

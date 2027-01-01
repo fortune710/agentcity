@@ -266,6 +266,25 @@ func (s *supervisor) failedCity(w *worker, step string, err error) {
 	}
 }
 
+// ViewID is what selects a registered city in the daemon's viewer, or "" for a
+// folder that is not registered.
+func (r *Registry) ViewID(cityPath string) (string, error) {
+	path, err := canonicalPath(cityPath)
+	if err != nil {
+		return "", err
+	}
+	cities, err := r.List()
+	if err != nil {
+		return "", err
+	}
+	for _, c := range cities {
+		if samePath(c.Path, path) {
+			return viewID(c.Path), nil
+		}
+	}
+	return "", nil
+}
+
 // viewID selects a city in the browser; it stays the same across restarts.
 func viewID(path string) string {
 	sum := sha256.Sum256([]byte(path))

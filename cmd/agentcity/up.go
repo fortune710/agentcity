@@ -102,8 +102,11 @@ func newUpCmd(stdout io.Writer) *cobra.Command {
 			if url := daemonURL(); url != "" {
 				changed := cmd.Flags().Changed
 				if !standalone && !changed("port") && !changed("host") && len(roots) == 0 {
-					if demo {
+					switch {
+					case demo:
 						url += "?demo=1"
+					case !all:
+						url = cityURL(url, active)
 					}
 					if openBrowser {
 						_ = openURL(url)

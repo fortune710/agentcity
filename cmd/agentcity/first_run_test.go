@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -153,6 +154,23 @@ func TestUpLeavesServingToTheRunningDaemon(t *testing.T) {
 		assert.Contains(t, out, url, args)
 		assert.Contains(t, out, "--standalone", args)
 	}
+
+	// The link opens the city of the folder `up` was run for, not another one.
+	out, err := execute(t, "up", project)
+	require.NoError(t, err)
+	id, err := daemon.Open(home).ViewID(project)
+	require.NoError(t, err)
+	require.NotEmpty(t, id)
+	assert.Contains(t, out, url+"?city="+id)
+	require.Eventually(t, func() bool {
+		res, err := http.Get(url + "/api/cities") // #nosec G107 -- local test server
+		if err != nil {
+			return false
+		}
+		defer func() { _ = res.Body.Close() }()
+		body, err := io.ReadAll(res.Body)
+		return err == nil && strings.Contains(string(body), id)
+	}, 15*time.Second, 50*time.Millisecond, "the daemon serves it under that id")
 	assert.Equal(t, map[string]daemon.Source{"shop": daemon.SourceUp}, registered(t, home))
 }
 
