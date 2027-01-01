@@ -18,15 +18,18 @@ import (
 
 // Options configures the Zap logger, rotating file sink, and optional PostHog OTLP shipping.
 type Options struct {
-	Level              string
-	LogDir             string
-	CLIVersion         string
-	UserID             string
-	SessionID          string
-	ShipToPostHog      bool
-	PostHogToken       string
-	PostHogHost        string
-	ExtraCore          zapcore.Core
+	Level         string
+	LogDir        string
+	CLIVersion    string
+	UserID        string
+	SessionID     string
+	ShipToPostHog bool
+	PostHogToken  string
+	PostHogHost   string
+	ExtraCore     zapcore.Core
+	// ShipWhile, when set, is asked before each entry is shipped, so that a
+	// long-running process notices that consent was withdrawn.
+	ShipWhile          func() bool
 	SamplingInitial    int
 	SamplingThereafter int
 }
@@ -104,7 +107,7 @@ func New(opts Options) (*Instance, error) {
 			_ = file.Close()
 			return nil, err
 		}
-		cores = append(cores, levelCore{Core: otlpCore, min: level})
+		cores = append(cores, levelCore{Core: shippedCore(otlpCore, opts.ShipWhile), min: level})
 		inst.shutdown = append(inst.shutdown, shutdown)
 	}
 

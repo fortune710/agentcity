@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
@@ -38,11 +40,42 @@ func resetConsentHooks() {
 	telemetryFlag = ""
 }
 
+// consentRecheck is how long a long-running command goes on an old answer.
+var consentRecheck = 10 * time.Second
+
+// stillConsented reads the saved answer again while a command runs, so that
+// `telemetry off` reaches a running process without restarting it.
+func stillConsented(flag string, tty, ci bool) func() bool {
+	var mu sync.Mutex
+	var checked time.Time
+	var allowed bool
+	return func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if !checked.IsZero() && time.Since(checked) < consentRecheck {
+			return allowed
+		}
+		checked, allowed = time.Now(), false
+		path, err := config.DefaultPath()
+		if err != nil {
+			return false
+		}
+		if cfg, err := config.Load(path); err == nil {
+			allowed = config.ResolveEnabled(cfg, config.ResolveOpts{Env: config.TelemetryEnv(), Flag: flag, TTY: tty, CI: ci})
+		}
+		return allowed
+	}
+}
+
+// runningFlag is the --telemetry value this run was given.
+func runningFlag() string { return strings.ToLower(strings.TrimSpace(telemetryFlag)) }
+
 type consentState struct {
 	cfg         config.Config
 	enabled     bool
 	source      string
 	promptedNow bool
+	tty, ci     bool
 }
 
 func prepareConsent(cmd *cobra.Command) (consentState, error) {
@@ -67,7 +100,7 @@ func prepareConsent(cmd *cobra.Command) (consentState, error) {
 		ci = *consentCI
 	}
 
-	state := consentState{cfg: cfg, source: "first_run"}
+	state := consentState{cfg: cfg, source: "first_run", tty: tty, ci: ci}
 	command := ""
 	if cmd != nil {
 		command = cmd.Name()
