@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -29,7 +30,13 @@ type Options struct {
 	ExtraCore     zapcore.Core
 	// ShipWhile, when set, is asked before each entry is shipped, so that a
 	// long-running process notices that consent was withdrawn.
-	ShipWhile          func() bool
+	ShipWhile func() bool
+	// Service names a server process. It replaces the CLI's name in PostHog and
+	// prefixes the platform fields with server_, which leaves os, arch and
+	// cli_version free to describe the client of each request.
+	Service string
+	// Output, when set, receives the log instead of a rotating file.
+	Output             io.Writer
 	SamplingInitial    int
 	SamplingThereafter int
 }
@@ -71,15 +78,9 @@ func New(opts Options) (*Instance, error) {
 			return nil, err
 		}
 	}
-	if opts.LogDir == "" {
-		dir, err := DefaultLogDir()
-		if err != nil {
-			return nil, err
-		}
-		opts.LogDir = dir
-	}
-	if err := os.MkdirAll(opts.LogDir, 0o750); err != nil {
-		return nil, fmt.Errorf("create log dir: %w", err)
+	sink, file, err := openSink(opts)
+	if err != nil {
+		return nil, err
 	}
 
 	level := parseLevel(opts.Level)
@@ -88,26 +89,23 @@ func New(opts Options) (*Instance, error) {
 	encCfg.EncodeTime = zapcore.ISO8601TimeEncoder
 	encoder := zapcore.NewJSONEncoder(encCfg)
 
-	file := &lumberjack.Logger{
-		Filename:   LogFilePath(opts.LogDir),
-		MaxSize:    10,
-		MaxBackups: 3,
-		MaxAge:     28,
-		Compress:   true,
-	}
-	cores := []zapcore.Core{zapcore.NewCore(encoder, zapcore.AddSync(file), level)}
+	cores := []zapcore.Core{zapcore.NewCore(encoder, sink, level)}
 	if opts.ExtraCore != nil {
 		cores = append(cores, levelCore{Core: opts.ExtraCore, min: level})
 	}
 
 	inst := &Instance{file: file}
 	if opts.ShipToPostHog && token != "" {
-		otlpCore, shutdown, err := startOTLP(context.Background(), token, host)
+		otlpCore, shutdown, err := startOTLP(context.Background(), token, host, opts.Service)
 		if err != nil {
-			_ = file.Close()
+			_ = inst.Shutdown(context.Background())
 			return nil, err
 		}
-		cores = append(cores, levelCore{Core: shippedCore(otlpCore, opts.ShipWhile), min: level})
+		// A CLI's logs leave its user's machine; a server's describe itself.
+		if opts.Service == "" {
+			otlpCore = shippedCore(otlpCore, opts.ShipWhile)
+		}
+		cores = append(cores, levelCore{Core: otlpCore, min: level})
 		inst.shutdown = append(inst.shutdown, shutdown)
 	}
 
@@ -127,6 +125,25 @@ func New(opts Options) (*Instance, error) {
 	logger := zap.New(core).With(platformFields(opts)...)
 	inst.Logger = logger
 	return inst, nil
+}
+
+// openSink returns where log lines go, and the file to close if there is one.
+func openSink(opts Options) (zapcore.WriteSyncer, *lumberjack.Logger, error) {
+	if opts.Output != nil {
+		return zapcore.Lock(zapcore.AddSync(opts.Output)), nil, nil
+	}
+	dir := opts.LogDir
+	if dir == "" {
+		var err error
+		if dir, err = DefaultLogDir(); err != nil {
+			return nil, nil, err
+		}
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return nil, nil, fmt.Errorf("create log dir: %w", err)
+	}
+	file := &lumberjack.Logger{Filename: LogFilePath(dir), MaxSize: 10, MaxBackups: 3, MaxAge: 28, Compress: true}
+	return zapcore.AddSync(file), file, nil
 }
 
 // Init constructs the default logger and installs it process-wide.
@@ -228,13 +245,19 @@ func platformFields(opts Options) []zap.Field {
 	if version == "" {
 		version = "dev"
 	}
-	fields := []zap.Field{
-		zap.String("cli_version", version),
-		zap.String("os", runtime.GOOS),
-		zap.String("os_version", osVersion()),
-		zap.String("arch", runtime.GOARCH),
-		zap.String("go_version", runtime.Version()),
+	versionKey, prefix := "cli_version", ""
+	var fields []zap.Field
+	if opts.Service != "" {
+		versionKey, prefix = "server_version", "server_"
+		fields = append(fields, zap.String("service", opts.Service))
 	}
+	fields = append(fields,
+		zap.String(versionKey, version),
+		zap.String(prefix+"os", runtime.GOOS),
+		zap.String(prefix+"os_version", osVersion()),
+		zap.String(prefix+"arch", runtime.GOARCH),
+		zap.String("go_version", runtime.Version()),
+	)
 	if opts.UserID != "" {
 		fields = append(fields, zap.String("user_id", opts.UserID))
 	}
