@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -13,6 +14,8 @@ type pendingConfig struct {
 	dir, path string
 	contents  []byte
 	mode      os.FileMode
+	original  []byte
+	existed   bool
 }
 
 type projectHookConfig struct {
@@ -95,7 +98,7 @@ func planProjectHooks(root string) ([]pendingConfig, error) {
 		if statErr == nil {
 			mode = fileInfo.Mode().Perm()
 		}
-		pending = append(pending, pendingConfig{dir, path, merged, mode})
+		pending = append(pending, pendingConfig{dir, path, merged, mode, existing, statErr == nil})
 	}
 	return pending, nil
 }
@@ -104,6 +107,9 @@ func writeProjectHookConfig(item pendingConfig) error {
 	dir, path, merged, mode := item.dir, item.path, item.contents, item.mode
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("create %s: %w", dir, err)
+	}
+	if err := checkConfigUnchanged(item); err != nil {
+		return err
 	}
 	tmp, err := os.CreateTemp(dir, ".agentcity-hooks-*")
 	if err != nil {
@@ -122,8 +128,31 @@ func writeProjectHookConfig(item pendingConfig) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close config: %w", err)
 	}
+	if err := checkConfigUnchanged(item); err != nil {
+		return err
+	}
 	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("replace config: %w", err)
+	}
+	return nil
+}
+
+func checkConfigUnchanged(item pendingConfig) error {
+	dirInfo, err := os.Lstat(item.dir)
+	if err != nil || !dirInfo.IsDir() {
+		return fmt.Errorf("config directory changed: %s", item.dir)
+	}
+	info, err := os.Lstat(item.path)
+	if os.IsNotExist(err) && !item.existed {
+		return nil
+	}
+	if err != nil || !item.existed || !info.Mode().IsRegular() || info.Mode().Perm() != item.mode {
+		return fmt.Errorf("config changed since validation: %s", item.path)
+	}
+	// #nosec G304 -- path is a fixed agent config beneath the user's selected project.
+	current, err := os.ReadFile(item.path)
+	if err != nil || !bytes.Equal(current, item.original) {
+		return fmt.Errorf("config changed since validation: %s", item.path)
 	}
 	return nil
 }

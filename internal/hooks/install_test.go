@@ -100,3 +100,36 @@ func TestGenericAgentsDirectoryAloneDoesNotDetectAntigravity(t *testing.T) {
 	_, err := os.Stat(filepath.Join(root, ".agents", "hooks.json"))
 	require.True(t, os.IsNotExist(err))
 }
+
+func TestInstallDoesNotOverwriteConfigChangedAfterPlanning(t *testing.T) {
+	t.Setenv("PATH", "")
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, ".cursor"), 0o755))
+	path := filepath.Join(root, ".cursor", "hooks.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"version":1,"hooks":{}}`), 0o600))
+	planned, err := planProjectHooks(root)
+	require.NoError(t, err)
+	require.Len(t, planned, 1)
+	changed := []byte(`{"version":1,"hooks":{"stop":[{"command":"new-user-hook"}]}}`)
+	require.NoError(t, os.WriteFile(path, changed, 0o600))
+	require.Error(t, writeProjectHookConfig(planned[0]))
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, changed, got)
+}
+
+func TestInstallDoesNotOverwriteConfigCreatedAfterPlanning(t *testing.T) {
+	t.Setenv("PATH", "")
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, ".cursor"), 0o755))
+	planned, err := planProjectHooks(root)
+	require.NoError(t, err)
+	require.Len(t, planned, 1)
+	path := filepath.Join(root, ".cursor", "hooks.json")
+	created := []byte(`{"version":1,"hooks":{}}`)
+	require.NoError(t, os.WriteFile(path, created, 0o600))
+	require.Error(t, writeProjectHookConfig(planned[0]))
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, created, got)
+}
