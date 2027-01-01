@@ -95,6 +95,9 @@ func prepareConsent(cmd *cobra.Command) (consentState, error) {
 	if consentTTY != nil {
 		tty = *consentTTY
 	}
+	if cmd != nil && cmd.Annotations[noPrompt] != "" {
+		tty = false
+	}
 	ci := config.DetectCI()
 	if consentCI != nil {
 		ci = *consentCI
