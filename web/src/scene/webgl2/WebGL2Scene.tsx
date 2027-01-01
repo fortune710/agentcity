@@ -47,6 +47,7 @@ import {
 import { createAdaptiveQuality } from "./adaptiveQuality";
 import { growthScales, scaleParts } from "./construction";
 import { Cranes } from "./Cranes";
+import { Trucks } from "./Trucks";
 import { sampleBenchmark } from "./benchmarkFixture";
 import {
   benchmarkCountFromQuery,
@@ -344,6 +345,9 @@ function CityMeshes({
         />
       )}
       {construction ? <Cranes buildings={model.buildings} levels={construction.cranes} /> : null}
+      {construction ? (
+        <Trucks model={model} trucks={construction.trucks} steadyBeacon={reducedEffects} />
+      ) : null}
       <Traffic model={model} />
     </group>
   );
