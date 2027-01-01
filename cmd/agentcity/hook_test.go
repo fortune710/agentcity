@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,4 +101,28 @@ func portFromURL(url string) string {
 		}
 	}
 	return "4747"
+}
+
+// Command hooks answer on stdout; Cursor blocks a preToolUse action whose reply does not match its schema.
+func TestHookRepliesWithNoOpinionResult(t *testing.T) {
+	cases := []struct{ name, agent, payload, want string }{
+		{"cursor pre tool", "cursor", `{"hook_event_name":"preToolUse"}`, `{"permission":"allow"}`},
+		{"cursor unreadable", "cursor", `not json`, `{"permission":"allow"}`},
+		{"cursor after edit", "cursor", `{"hook_event_name":"afterFileEdit"}`, `{}`},
+		{"cursor post tool", "cursor", `{"hook_event_name":"postToolUse"}`, `{}`},
+		{"cursor stop", "cursor", `{"event":"stop"}`, `{}`},
+		{"codex stop", "codex", `{"hook_event_name":"Stop"}`, `{}`},
+		{"antigravity pre tool", "antigravity", `{"hookEventName":"PreToolUse"}`, `{}`},
+		{"portable", "portable", `{"hook_event_name":"Stop"}`, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stdout := &bytes.Buffer{}
+			cmd := NewRootCmd(stdout, &bytes.Buffer{})
+			cmd.SetIn(strings.NewReader(tc.payload))
+			cmd.SetArgs([]string{"hook", tc.agent, "--port", "1", "--telemetry=off"})
+			require.NoError(t, cmd.Execute())
+			assert.Equal(t, tc.want, strings.TrimSpace(stdout.String()))
+		})
+	}
 }

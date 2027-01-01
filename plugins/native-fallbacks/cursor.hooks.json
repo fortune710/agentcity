@@ -7,6 +7,12 @@
         "command": "agentcity hook cursor"
       }
     ],
+    "postToolUse": [
+      {
+        "matcher": "Shell",
+        "command": "agentcity hook cursor"
+      }
+    ],
     "afterFileEdit": [
       {
         "command": "agentcity hook cursor"

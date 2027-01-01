@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 
+	"github.com/fortune710/agentcity/internal/hooks"
 	"github.com/fortune710/agentcity/internal/logging"
 )
 
@@ -35,7 +37,7 @@ func newHookCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "hook [agent]",
 		Short: "Forward agent hook payloads to the local server",
-		Long:  "Reads JSON from stdin and POSTs it to http://127.0.0.1:<port>/hooks/{agent}. Always exits 0 so host coding agents are never blocked.",
+		Long:  "Reads JSON from stdin, POSTs it to http://127.0.0.1:<port>/hooks/{agent} and prints the agent's no-opinion reply. Always exits 0 so host coding agents are never blocked.",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			agent := "portable"
@@ -49,14 +51,45 @@ func newHookCmd() *cobra.Command {
 					zap.String("agent", agent),
 					zap.String("status", "stdin_error"),
 				)
-				return nil
+			} else {
+				dispatchHookCLI(agent, port, body)
 			}
-			dispatchHookCLI(agent, port, body)
+			// A failed write cannot be recovered and must not fail the host's tool call.
+			_, _ = io.WriteString(cmd.OutOrStdout(), hookReply(agent, body))
 			return nil
 		},
 	}
 	cmd.Flags().IntVar(&port, "port", hookDefaultPort, "Local agentcity up port")
 	return cmd
+}
+
+// hookReply is the stdout each client reads as "no opinion" from a command hook.
+// Portable hooks require silence, while Cursor blocks a preToolUse action
+// whose reply lacks a permission.
+func hookReply(agent string, body []byte) string {
+	switch agent {
+	case hooks.AgentCodex, hooks.AgentAntigravity:
+		return "{}"
+	case hooks.AgentCursor:
+		var p struct {
+			HookEventName string `json:"hook_event_name"`
+			Event         string `json:"event"`
+		}
+		// An unreadable payload leaves the name empty, which takes the permission reply.
+		_ = json.Unmarshal(body, &p)
+		name := p.HookEventName
+		if name == "" {
+			name = p.Event
+		}
+		switch strings.ToLower(name) {
+		case "posttooluse", "afterfileedit", "stop":
+			return "{}"
+		default:
+			return `{"permission":"allow"}`
+		}
+	default:
+		return ""
+	}
 }
 
 func dispatchHookCLI(agent string, port int, body []byte) {

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "hook_event_name": "postToolUse",
+  "cwd": "/city",
+  "tool_name": "Shell",
+  "tool_input": {
+    "command": "npx vitest run"
+  },
+  "conversation_id": "cursor_sess_4"
+}

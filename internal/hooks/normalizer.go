@@ -242,7 +242,7 @@ func mapHookEvent(h RawHint) string {
 
 func isBashTool(tool string) bool {
 	switch tool {
-	case "bash", "shell", "run_terminal_cmd", "terminal":
+	case "bash", "shell", "run_terminal_cmd", "terminal", "run_command":
 		return true
 	default:
 		return false

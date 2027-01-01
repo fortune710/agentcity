@@ -24,10 +24,11 @@ type antigravityPayload struct {
 	ToolCall       struct {
 		Name string `json:"name"`
 		Args struct {
-			Path       string `json:"Path"`
-			TargetFile string `json:"TargetFile"`
-			FilePath   string `json:"file_path"`
-			Command    string `json:"command"`
+			Path        string `json:"Path"`
+			TargetFile  string `json:"TargetFile"`
+			FilePath    string `json:"file_path"`
+			Command     string `json:"command"`
+			CommandLine string `json:"CommandLine"`
 		} `json:"args"`
 	} `json:"toolCall"`
 	SessionID string `json:"session_id"`
@@ -59,7 +60,7 @@ func (AntigravityAdapter) Decode(raw json.RawMessage) ([]RawHint, error) {
 		SessionID: session,
 		Tool:      tool,
 		File:      file,
-		Command:   firstNonEmpty(p.ToolCall.Args.Command, p.ToolInput.Command),
+		Command:   firstNonEmpty(p.ToolCall.Args.CommandLine, p.ToolCall.Args.Command, p.ToolInput.Command),
 		Cwd:       p.Cwd,
 	}
 	logging.L().Info("hook.antigravity_normalized",
