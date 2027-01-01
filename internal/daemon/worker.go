@@ -1,16 +1,22 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
 
 	"go.uber.org/zap"
 
+	"github.com/fortune710/agentcity/internal/city"
 	"github.com/fortune710/agentcity/internal/citybuild"
 	"github.com/fortune710/agentcity/internal/localserver"
+	"github.com/fortune710/agentcity/internal/metrics"
+	"github.com/fortune710/agentcity/internal/pathutil"
 	"github.com/fortune710/agentcity/internal/protocol"
 	"github.com/fortune710/agentcity/internal/watcher"
 )
@@ -20,7 +26,16 @@ const (
 	// long, and continuous writes still rebuild this often.
 	quietPeriod = 250 * time.Millisecond
 	maxSettle   = 2 * time.Second
+
+	// More edits than this at once, such as a branch switch, are told to
+	// browsers by the snapshot alone, so that they do not fall behind.
+	maxBuildingUpdates = 8
+	// How often a city is rebuilt because city.json changed underneath.
+	buildAttempts = 3
 )
+
+// rebuild is replaced by tests.
+var rebuild = citybuild.Rebuild
 
 // worker keeps one city up to date.
 type worker struct {
@@ -50,32 +65,45 @@ func (s *supervisor) follow(parent context.Context, c City) *worker {
 	return w
 }
 
-// run watches the city's folder and rebuilds it after changes.
+// run watches the city's folder and rebuilds it after changes. It starts over
+// when the folder is replaced, as by a fresh clone.
 func (s *supervisor) run(ctx context.Context, w *worker) {
-	files := s.watch(ctx, w)
-	if files == nil {
-		return
-	}
-	defer func() {
+	for {
+		files := s.watch(ctx, w)
+		if files == nil {
+			return
+		}
+		lost := s.serve(ctx, w, files)
 		// Close flushes pending events, so somebody has to take them.
 		go func() {
 			for range files.Events() {
 			}
 		}()
 		_ = files.Close()
-	}()
+		if !lost {
+			return
+		}
+		w.shown = localserver.City{} // the server needs the new watcher
+	}
+}
+
+// serve keeps the city up to date through one watcher. It reports true when
+// the watched folder is gone.
+func (s *supervisor) serve(ctx context.Context, w *worker, files *watcher.Watcher) bool {
 	s.publish(ctx, w, files, nil)
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return false
+		case <-files.RootLost():
+			return true
 		case <-w.retry:
 			if w.shown.ID == "" {
 				s.publish(ctx, w, files, nil)
 			}
 		case ev, ok := <-files.Events():
 			if !ok {
-				return
+				return false
 			}
 			s.publish(ctx, w, files, settle(ctx, files.Events(), ev))
 		}
@@ -85,7 +113,12 @@ func (s *supervisor) run(ctx context.Context, w *worker) {
 // watch starts watching, trying again at each rescan. It returns nil once ctx ends.
 func (s *supervisor) watch(ctx context.Context, w *worker) *watcher.Watcher {
 	for {
-		files, err := watcher.New(watcher.Options{Root: w.city.Path, Debounce: 100 * time.Millisecond})
+		// Watching a folder that is not there would succeed and see nothing.
+		_, err := os.Stat(w.city.Path)
+		var files *watcher.Watcher
+		if err == nil {
+			files, err = watcher.New(watcher.Options{Root: w.city.Path, Debounce: 100 * time.Millisecond})
+		}
 		if err == nil {
 			if err = files.Start(ctx); err == nil {
 				return files
@@ -133,18 +166,10 @@ func (s *supervisor) publish(ctx context.Context, w *worker, files *watcher.Watc
 		return
 	}
 	defer func() { <-s.build }()
-	previous, err := citybuild.Load(w.city.Path)
-	if err != nil {
-		s.failed("load city", w.city.Path, err)
-		return
-	}
-	built, _, fileMetrics, err := citybuild.Rebuild(w.city.Path, previous)
+	built, fileMetrics, err := s.buildCity(w.city)
 	if err != nil {
 		s.failed("build city", w.city.Path, err)
 		return
-	}
-	if err := citybuild.Write(w.city.Path, built); err != nil {
-		s.failed("write city", w.city.Path, err)
 	}
 	view := localserver.City{
 		ID: viewID(w.city.Path), Name: built.Name, Root: w.city.Path, CityID: built.CityID,
@@ -161,13 +186,61 @@ func (s *supervisor) publish(ctx context.Context, w *worker, files *watcher.Watc
 	} else {
 		s.broadcast(view.ID, protocol.TypeCitySnapshot, view.Snapshot)
 	}
-	for _, b := range view.Snapshot.Buildings {
+	for _, update := range buildingUpdates(view.Snapshot.Buildings, changed) {
+		s.broadcast(view.ID, protocol.TypeBuildingUpdated, update)
+	}
+}
+
+// buildCity lays the city out and saves it. city.json can change meanwhile, by a
+// rename, a pin or `replan`, so the city is then built again from the new file
+// instead of overwriting it.
+func (s *supervisor) buildCity(c City) (*city.City, map[string]metrics.FileMetrics, error) {
+	file := cityFile(c.Path)
+	for attempt := 1; ; attempt++ {
+		before, err := pathutil.ReadFile(file)
+		if err != nil {
+			return nil, nil, fmt.Errorf("read city.json: %w", err)
+		}
+		previous, err := city.ParseCityJSON(before)
+		if err != nil {
+			return nil, nil, err
+		}
+		built, _, fileMetrics, err := rebuild(c.Path, previous)
+		if err != nil {
+			return nil, nil, err
+		}
+		// A folder the user never added is only looked at, not written to.
+		if c.Source == SourceDiscovery {
+			return built, fileMetrics, nil
+		}
+		now, err := pathutil.ReadFile(file)
+		switch {
+		case err != nil:
+			return built, fileMetrics, nil // gone, as on another branch
+		case !bytes.Equal(before, now):
+			if attempt < buildAttempts {
+				continue
+			}
+		default:
+			if err := citybuild.Write(c.Path, built); err != nil {
+				s.failed("write city", c.Path, err)
+			}
+		}
+		return built, fileMetrics, nil
+	}
+}
+
+func buildingUpdates(buildings []protocol.SnapshotBuilding, changed []string) []protocol.BuildingUpdated {
+	if len(changed) > maxBuildingUpdates {
+		return nil
+	}
+	var out []protocol.BuildingUpdated
+	for _, b := range buildings {
 		if slices.Contains(changed, b.Path) {
-			s.broadcast(view.ID, protocol.TypeBuildingUpdated, protocol.BuildingUpdated{
-				BuildingID: b.ID, NewLoc: b.Loc, Language: b.Language, Tier: b.Tier,
-			})
+			out = append(out, protocol.BuildingUpdated{BuildingID: b.ID, NewLoc: b.Loc, Language: b.Language, Tier: b.Tier})
 		}
 	}
+	return out
 }
 
 func (s *supervisor) broadcast(id, kind string, payload any) {
