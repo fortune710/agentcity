@@ -54,6 +54,25 @@ jobs:
             fi
           done
 
+  server-integration:
+    name: server-integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22.x"
+          cache: true
+      - name: go vet
+        run: go vet -tags=integration ./internal/server/...
+      - name: Integration tests against MongoDB
+        run: go test -race -count=1 -tags=integration -coverprofile=server.out ./internal/server/...
+      - name: internal/server coverage is at least 85%
+        run: |
+          total=$(go tool cover -func=server.out | awk '/^total:/ { sub("%", "", $3); print $3 }')
+          echo "coverage: ${total}%"
+          awk -v total="$total" 'BEGIN { exit !(total >= 85) }'
+
   daemon-os-matrix:
     name: daemon-os-matrix (${{ matrix.os }})
     strategy:
