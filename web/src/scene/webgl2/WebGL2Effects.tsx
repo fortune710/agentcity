@@ -21,6 +21,7 @@ import { createContactShadowMaterial, fillContactShadowMatrices } from "./contac
 import { captureSceneDrawCalls } from "./sceneDrawCalls";
 import {
   createParticlePool,
+  fillWeather,
   testVisualParticleKinds,
   type ParticleKind,
   type ParticlePool,
@@ -123,28 +124,6 @@ export function ShaderWater({ model }: { model: CitySceneModel }) {
       ))}
     </group>
   );
-}
-
-function spawnWeather(
-  pool: ParticlePool,
-  kind: ParticleKind,
-  bounds: CitySceneModel,
-  target: number,
-): void {
-  const city = cityShadowBounds(bounds.buildings);
-  while (pool.liveCount < target) {
-    const x = city.minX + Math.random() * Math.max(city.maxX - city.minX, 8);
-    const z = city.minZ + Math.random() * Math.max(city.maxZ - city.minZ, 8);
-    const y = kind === "rain" ? 18 + Math.random() * 10 : 14 + Math.random() * 8;
-    pool.spawn({
-      x,
-      y,
-      z,
-      life: kind === "rain" ? 1.4 : 4.5,
-      vx: kind === "rain" ? 1.2 : 0.3,
-      vz: kind === "snow" ? 0.2 : 0,
-    });
-  }
 }
 
 function writePoolMatrices(mesh: InstancedMesh, pool: ParticlePool, camera: Camera): void {
@@ -264,9 +243,10 @@ function PoolBillboards({
   const meshRef = useRef<InstancedMesh>(null);
   const camera = useThree((s) => s.camera);
   const pool = useMemo(() => createParticlePool(kind, reducedEffects), [kind, reducedEffects]);
+  const area = useMemo(() => cityShadowBounds(model.buildings), [model.buildings]);
   useFrame((_, dt) => {
     const amount = kind === "rain" || kind === "snow" ? (look?.current[kind] ?? 0) : 0;
-    if (mode === "weather") spawnWeather(pool, kind, model, Math.round(pool.cap * amount));
+    if (mode === "weather") fillWeather(pool, area, Math.round(pool.cap * amount));
     else if (building) spawnBuilding(pool, kind, building);
     pool.step(dt);
     const mesh = meshRef.current;

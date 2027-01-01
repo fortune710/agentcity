@@ -164,6 +164,27 @@ export function testVisualParticleKinds(visual: TestVisual): ParticleKind[] {
   }
 }
 
+/** Tops a rain or snow pool up to `target` drops over the city. */
+export function fillWeather(
+  pool: ParticlePool,
+  area: { minX: number; maxX: number; minZ: number; maxZ: number },
+  target: number,
+  random: () => number = Math.random,
+): void {
+  const rain = pool.kind === "rain";
+  while (pool.liveCount < Math.min(target, pool.cap)) {
+    pool.spawn({
+      x: area.minX + random() * Math.max(area.maxX - area.minX, 8),
+      z: area.minZ + random() * Math.max(area.maxZ - area.minZ, 8),
+      y: rain ? 18 + random() * 10 : 14 + random() * 8,
+      // Varied, or every drop would expire and respawn in the same frame.
+      life: (rain ? 1.4 : 4.5) * (0.7 + random() * 0.6),
+      vx: rain ? 1.2 : 0.3,
+      vz: rain ? 0 : 0.2,
+    });
+  }
+}
+
 export function isWeatherKind(value: string | null): value is WeatherKind {
   return WEATHERS.some((weather) => weather === value);
 }

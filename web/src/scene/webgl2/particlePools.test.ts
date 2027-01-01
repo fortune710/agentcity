@@ -3,6 +3,7 @@ import { resetClientLogger } from "../../state/clientLogger";
 import {
   PARTICLE_CAPS,
   createParticlePool,
+  fillWeather,
   particleCap,
   testVisualParticleKinds,
   totalParticleCap,
@@ -75,5 +76,16 @@ describe("particlePools", () => {
     expect(body.tilt_shift).toBe(true);
     expect(body.particles).toBe(true);
     expect(typeof body.session_id).toBe("string");
+  });
+
+  it("staggers weather lifetimes so drops do not all respawn in one wave", () => {
+    const pool = createParticlePool("rain", true);
+    let seed = 0;
+    const random = () => (seed = (seed + 0.37) % 1);
+    fillWeather(pool, { minX: 0, maxX: 10, minZ: 0, maxZ: 10 }, 64, random);
+    expect(pool.liveCount).toBe(64);
+    pool.step(1.4);
+    expect(pool.liveCount).toBeGreaterThan(0);
+    expect(pool.liveCount).toBeLessThan(64);
   });
 });
