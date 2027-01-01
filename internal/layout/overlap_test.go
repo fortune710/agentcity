@@ -40,7 +40,7 @@ func byFilePath(c *city.City) map[string]city.Building {
 	return out
 }
 
-func overlaps(a, b city.Bounds) bool {
+func sharesGround(a, b city.Bounds) bool {
 	const eps = 1e-9
 	return a.X < b.X+b.W-eps && b.X < a.X+a.W-eps && a.Z < b.Z+b.D-eps && b.Z < a.Z+a.D-eps
 }
@@ -63,7 +63,7 @@ func assertSound(t *testing.T, c *city.City) {
 		assert.False(t, dup, "%s and %s share id %s", other, *b.Path, b.ID)
 		ids[b.ID] = *b.Path
 		for _, o := range occupied {
-			assert.False(t, overlaps(area(o), area(b)), "%s %v overlaps %s %v", *o.Path, area(o), *b.Path, area(b))
+			assert.False(t, sharesGround(area(o), area(b)), "%s %v overlaps %s %v", *o.Path, area(o), *b.Path, area(b))
 		}
 		occupied = append(occupied, b)
 	}
@@ -71,10 +71,10 @@ func assertSound(t *testing.T, c *city.City) {
 	for _, d := range c.Districts {
 		for _, lot := range d.SpareLots {
 			for _, b := range occupied {
-				assert.False(t, overlaps(lot, area(b)), "district %s offers %v under %s", d.Path, lot, *b.Path)
+				assert.False(t, sharesGround(lot, area(b)), "district %s offers %v under %s", d.Path, lot, *b.Path)
 			}
 			for _, o := range lots {
-				assert.False(t, overlaps(lot, o), "spare lot %v offered twice", lot)
+				assert.False(t, sharesGround(lot, o), "spare lot %v offered twice", lot)
 			}
 			lots = append(lots, lot)
 		}
@@ -86,7 +86,7 @@ func assertTidy(t *testing.T, c *city.City) {
 	t.Helper()
 	for i, d := range c.Districts {
 		for _, o := range c.Districts[i+1:] {
-			assert.False(t, overlaps(d.Bounds, o.Bounds), "districts %s and %s overlap", d.Path, o.Path)
+			assert.False(t, sharesGround(d.Bounds, o.Bounds), "districts %s and %s overlap", d.Path, o.Path)
 		}
 		for p, b := range byFilePath(c) {
 			if b.DistrictID != d.ID {
