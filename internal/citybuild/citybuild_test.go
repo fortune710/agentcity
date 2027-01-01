@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -103,6 +104,7 @@ func TestWriteNeverShowsAPartialFile(t *testing.T) {
 		got, err := Load(root)
 		require.NoError(t, err)
 		require.Len(t, got.Name, 1<<20)
+		time.Sleep(time.Millisecond) // Windows cannot replace a file that stays open
 	}
 }
 

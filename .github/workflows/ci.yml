@@ -71,7 +71,7 @@ jobs:
         # Go 1.22's internal linker omits LC_UUID, which macOS 26 requires.
         env:
           GOFLAGS: ${{ runner.os == 'macOS' && '-ldflags=-linkmode=external' || '' }}
-        run: go test -count=1 ./internal/daemon/...
+        run: go test -count=1 ./internal/daemon/... ./internal/citybuild/ ./internal/pathutil/
       - name: Register a real background service
         shell: bash
         env:

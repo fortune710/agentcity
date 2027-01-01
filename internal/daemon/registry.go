@@ -242,12 +242,7 @@ func (r *Registry) stamp() string {
 
 func (r *Registry) read() (registryDoc, error) {
 	doc := registryDoc{Version: registryVersion}
-	data, err := os.ReadFile(r.Path())
-	// Windows can refuse a read while another process replaces the file.
-	for attempt := 0; err != nil && !errors.Is(err, fs.ErrNotExist) && runtime.GOOS == "windows" && attempt < 50; attempt++ {
-		time.Sleep(10 * time.Millisecond)
-		data, err = os.ReadFile(r.Path())
-	}
+	data, err := pathutil.ReadFile(r.Path())
 	if errors.Is(err, fs.ErrNotExist) {
 		return doc, nil
 	}
