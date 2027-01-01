@@ -59,11 +59,12 @@ type seat struct {
 	stays     bool // its file keeps the lot
 }
 
-// seatPrevious reserves the lots of previous buildings before anything new is
-// placed, keyed by index in prev.Buildings. Positions never change. A footprint
-// grows only into free ground inside its district, whose right edges are given
-// by district ID. A building with no seat has its corner under another building
-// (a damaged city.json) and has to be placed again.
+// seatPrevious reserves the ground of previous buildings and empty lots before
+// anything new is placed. Seats are keyed by index in prev.Buildings. Positions
+// never change. A footprint grows only into free ground inside its district,
+// whose right edges are given by district ID. A building with no seat has its
+// corner under another building (a damaged city.json) and has to be placed
+// again. The empty lots returned are the ones still reserved.
 func seatPrevious(
 	occ *city.Occupancy,
 	prev *city.City,
@@ -71,10 +72,10 @@ func seatPrevious(
 	continued map[string]int,
 	pinned map[string]bool,
 	rightEdge map[string]float64,
-) map[int]*seat {
+) (map[int]*seat, []city.Building) {
 	seats := map[int]*seat{}
 	if prev == nil {
-		return seats
+		return seats, nil
 	}
 	byIndex := map[int]FileSpec{}
 	for _, f := range files {
@@ -144,12 +145,21 @@ func seatPrevious(
 			grow(i, city.Footprint{W: min(had.W, s.want.W), D: min(had.D, s.want.D)})
 		}
 	}
+	// Empty lots stay reserved until replan. One that a building already stands
+	// on, as in a city.json written before lots were reserved, is dropped.
+	var lots []city.Building
+	for _, b := range prev.Buildings {
+		if area := city.Area(b.Pos, b.Footprint); b.LotStatus == "empty" && occ.Free(area) {
+			occ.Take(area)
+			lots = append(lots, b)
+		}
+	}
 	for _, i := range order {
 		if s, ok := seats[i]; ok && s.stays {
 			grow(i, s.want)
 		}
 	}
-	return seats
+	return seats, lots
 }
 
 // districtBounds lines the district blocks up along X. A district that already
@@ -170,9 +180,7 @@ func districtBounds(
 			nextX = math.Max(nextX, d.Bounds.X+d.Bounds.W+gap)
 		}
 		for _, b := range prev.Buildings {
-			if b.LotStatus == "occupied" {
-				nextX = math.Max(nextX, b.Pos.X+float64(b.Footprint.W)+gap)
-			}
+			nextX = math.Max(nextX, b.Pos.X+float64(b.Footprint.W)+gap)
 		}
 	}
 
@@ -203,6 +211,15 @@ func districtBounds(
 		nextX += b.W + gap
 	}
 	return out
+}
+
+// districtsInUse lists the IDs of districts with a building or an empty lot.
+func districtsInUse(buildings []city.Building) map[string]bool {
+	used := map[string]bool{}
+	for _, b := range buildings {
+		used[b.DistrictID] = true
+	}
+	return used
 }
 
 // vacate is the empty lot a building leaves behind.

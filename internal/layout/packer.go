@@ -3,6 +3,7 @@ package layout
 import (
 	"math"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -67,6 +68,15 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 		}
 		districtFiles[dir] = append(districtFiles[dir], f)
 	}
+	// A district keeps its place for its lots, even once it has no files.
+	if prev != nil {
+		used := districtsInUse(prev.Buildings)
+		for _, d := range prev.Districts {
+			if _, ok := districtFiles[d.Path]; !ok && used[d.ID] {
+				districtFiles[d.Path] = nil
+			}
+		}
+	}
 	dirs := make([]string, 0, len(districtFiles))
 	for d := range districtFiles {
 		dirs = append(dirs, d)
@@ -90,7 +100,7 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 	for dir, b := range bounds {
 		rightEdge[city.NewDistrictID(dir)] = b.X + b.W
 	}
-	seats := seatPrevious(occ, prev, sorted, continued, pinned, rightEdge)
+	seats, emptyLots := seatPrevious(occ, prev, sorted, continued, pinned, rightEdge)
 
 	takenIDs := map[string]bool{}
 	if prev != nil {
@@ -124,7 +134,7 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 					b.Footprint = s.footprint
 				} else {
 					if seated { // cross-folder move: leave an empty lot behind
-						resultBuildings = append(resultBuildings, vacate(b, s.footprint))
+						emptyLots = append(emptyLots, vacate(b, s.footprint))
 					}
 					b.DistrictID = dist.ID
 					b.Pos = place(fp)
@@ -157,17 +167,24 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 				continue
 			}
 			if s, seated := seats[i]; seated {
-				resultBuildings = append(resultBuildings, vacate(b, s.footprint))
+				emptyLots = append(emptyLots, vacate(b, s.footprint))
 			}
 		}
 	}
+	// Empty lots go last: lookups by ID take the first match, and a moved
+	// building shares its ID with the lot it left.
+	resultBuildings = append(resultBuildings, emptyLots...)
 
-	// Cover every building, then offer only lots nothing stands on.
+	// Cover every building and lot, then offer only ground nothing is on.
+	used := districtsInUse(resultBuildings)
+	out.Districts = slices.DeleteFunc(out.Districts, func(d city.District) bool {
+		return len(districtFiles[d.Path]) == 0 && !used[d.ID]
+	})
 	pad := math.Max(1.5, opts.RoadWidth)
 	for i := range out.Districts {
 		d := &out.Districts[i]
 		for _, b := range resultBuildings {
-			if b.DistrictID == d.ID && b.LotStatus == "occupied" {
+			if b.DistrictID == d.ID {
 				d.Bounds.D = math.Max(d.Bounds.D, b.Pos.Z+float64(b.Footprint.D)+pad-d.Bounds.Z)
 			}
 		}
