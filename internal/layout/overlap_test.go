@@ -49,29 +49,35 @@ func area(b city.Building) city.Bounds {
 	return city.Bounds{X: b.Pos.X, Z: b.Pos.Z, W: float64(b.Footprint.W), D: float64(b.Footprint.D)}
 }
 
-// assertSound checks that no two buildings share ground or an ID, and that no
-// spare lot is offered where a building stands or twice.
+func label(b city.Building) string {
+	if b.Path == nil {
+		return "empty lot of " + b.PreviousPath
+	}
+	return *b.Path
+}
+
+// assertSound checks that no two buildings or empty lots share ground, that no
+// two buildings share an ID, and that no spare lot is offered on either or twice.
 func assertSound(t *testing.T, c *city.City) {
 	t.Helper()
-	var occupied []city.Building
+	var taken []city.Building
 	ids := map[string]string{}
 	for _, b := range c.Buildings {
-		if b.LotStatus != "occupied" {
-			continue
+		if b.LotStatus == "occupied" {
+			other, dup := ids[b.ID]
+			assert.False(t, dup, "%s and %s share id %s", other, label(b), b.ID)
+			ids[b.ID] = label(b)
 		}
-		other, dup := ids[b.ID]
-		assert.False(t, dup, "%s and %s share id %s", other, *b.Path, b.ID)
-		ids[b.ID] = *b.Path
-		for _, o := range occupied {
-			assert.False(t, overlaps(area(o), area(b)), "%s %v overlaps %s %v", *o.Path, area(o), *b.Path, area(b))
+		for _, o := range taken {
+			assert.False(t, overlaps(area(o), area(b)), "%s %v overlaps %s %v", label(o), area(o), label(b), area(b))
 		}
-		occupied = append(occupied, b)
+		taken = append(taken, b)
 	}
 	var lots []city.Bounds
 	for _, d := range c.Districts {
 		for _, lot := range d.SpareLots {
-			for _, b := range occupied {
-				assert.False(t, overlaps(lot, area(b)), "district %s offers %v under %s", d.Path, lot, *b.Path)
+			for _, b := range taken {
+				assert.False(t, overlaps(lot, area(b)), "district %s offers %v under %s", d.Path, lot, label(b))
 			}
 			for _, o := range lots {
 				assert.False(t, overlaps(lot, o), "spare lot %v offered twice", lot)
@@ -88,15 +94,20 @@ func assertTidy(t *testing.T, c *city.City) {
 		for _, o := range c.Districts[i+1:] {
 			assert.False(t, overlaps(d.Bounds, o.Bounds), "districts %s and %s overlap", d.Path, o.Path)
 		}
-		for p, b := range byFilePath(c) {
+	}
+	for _, b := range c.Buildings {
+		found := false
+		for _, d := range c.Districts {
 			if b.DistrictID != d.ID {
 				continue
 			}
+			found = true
 			a := area(b)
 			inside := a.X >= d.Bounds.X && a.Z >= d.Bounds.Z &&
 				a.X+a.W <= d.Bounds.X+d.Bounds.W && a.Z+a.D <= d.Bounds.Z+d.Bounds.D
-			assert.True(t, inside, "%s %v outside district %s %v", p, a, d.Path, d.Bounds)
+			assert.True(t, inside, "%s %v outside district %s %v", label(b), a, d.Path, d.Bounds)
 		}
+		assert.True(t, found, "%s has no district", label(b))
 	}
 }
 
@@ -280,7 +291,7 @@ func TestPackRepairShrinksOverlappingNeighboursInsteadOfMoving(t *testing.T) {
 }
 
 // TestPackSurvivesRandomEditing drives many rebuilds of one city through adds,
-// deletes, copies, same-folder renames and size changes.
+// deletes, copies, renames, cross-folder moves and size changes.
 func TestPackSurvivesRandomEditing(t *testing.T) {
 	rng := rand.New(rand.NewSource(1)) //nolint:gosec // reproducible test data
 	folders := []string{"", "cmd", "internal/a", "web", "aaa"}
@@ -288,6 +299,7 @@ func TestPackSurvivesRandomEditing(t *testing.T) {
 	c := repack(t, nil, files)
 	for step := range 300 {
 		before := byFilePath(c)
+		lotsBefore := emptyLots(c)
 		renamedFrom, renamedTo := "", ""
 		i := rng.Intn(len(files))
 		name := path.Join(folders[rng.Intn(len(folders))], fmt.Sprintf("f%d.go", step))
@@ -304,6 +316,8 @@ func TestPackSurvivesRandomEditing(t *testing.T) {
 			renamedFrom = files[i].Path
 			renamedTo = path.Join(path.Dir(renamedFrom), fmt.Sprintf("r%d.go", step))
 			files[i].Path = renamedTo
+		case op < 8:
+			files[i].Path = name
 		default:
 			side := rng.Intn(6) + 1
 			files[i].Footprint = metrics.Footprint{W: side, D: side}
@@ -312,6 +326,9 @@ func TestPackSurvivesRandomEditing(t *testing.T) {
 		c = repack(t, c, files)
 
 		after := byFilePath(c)
+		for _, lot := range lotsBefore {
+			require.Contains(t, emptyLots(c), lot, "step %d lost a lot", step)
+		}
 		require.Len(t, after, len(files), "step %d", step)
 		for p, b := range before {
 			if p == renamedFrom {
