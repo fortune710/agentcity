@@ -214,7 +214,8 @@ func slowAgent(lingering int, bootoutErr error) Runner {
 func quickPolls(t *testing.T) {
 	t.Helper()
 	poll, limit := launchdPoll, launchdExitTimeout
-	launchdPoll, launchdExitTimeout = time.Millisecond, 200*time.Millisecond
+	// Windows timers tick every 15 ms, so waiting tests need a generous limit.
+	launchdPoll, launchdExitTimeout = time.Millisecond, 10*time.Second
 	t.Cleanup(func() { launchdPoll, launchdExitTimeout = poll, limit })
 }
 
@@ -246,6 +247,7 @@ func TestLaunchdTreatsAPendingBootoutAsStopping(t *testing.T) {
 
 func TestLaunchdReportsAnAgentThatWillNotExit(t *testing.T) {
 	m, _ := slowLaunchd(t, slowAgent(1<<30, nil))
+	launchdExitTimeout = 200 * time.Millisecond
 	require.ErrorContains(t, m.Stop(context.Background()), "still running")
 
 	ctx, cancel := context.WithCancel(context.Background())
