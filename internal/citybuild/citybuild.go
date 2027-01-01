@@ -18,7 +18,7 @@ import (
 // Load reads the city stored in root.
 func Load(root string) (*city.City, error) {
 	path := filepath.Join(root, ".agentcity", "city.json")
-	data, err := os.ReadFile(path) //nolint:gosec
+	data, err := pathutil.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read city.json: %w", err)
 	}

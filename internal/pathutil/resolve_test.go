@@ -65,3 +65,16 @@ func TestWithinIgnoresCaseWhereTheDiskDoes(t *testing.T) {
 	_, ok = Within(root, filepath.Join(base, "code", "repo", "a.go"))
 	assert.Equal(t, runtime.GOOS == "windows", ok, "only Windows ignores case without being told to")
 }
+
+func TestReadFileAndWriteFileAtomic(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file")
+	_, err := ReadFile(path)
+	require.ErrorIs(t, err, os.ErrNotExist)
+
+	require.NoError(t, WriteFileAtomic(path, []byte("one"), 0o600))
+	require.NoError(t, WriteFileAtomic(path, []byte("two"), 0o600))
+	data, err := ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "two", string(data))
+	require.Error(t, WriteFileAtomic(filepath.Join(path, "under-a-file"), nil, 0o600))
+}
