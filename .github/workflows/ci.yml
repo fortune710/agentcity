@@ -152,6 +152,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Runs the cross-compiled release build on macOS 26, so that a toolchain or
+  # build change cannot silently produce darwin releases that fail to start.
   macos-26-smoke:
     name: macos-26-smoke
     needs: build-and-goreleaser-snapshot

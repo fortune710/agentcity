@@ -3,7 +3,6 @@ package repohygiene_test
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -93,17 +92,11 @@ func setupGoVersion(t *testing.T, workflow, job string) string {
 	return ""
 }
 
-// Darwin releases are built with CGO_ENABLED=0, so Go's internal linker writes
-// them. It adds the LC_UUID load command, which macOS 26 needs, from Go 1.24 on.
-func TestReleaseToolchainEmitsLCUUID(t *testing.T) {
+// The macOS smoke test in ci.yml only says something about releases if it runs a
+// binary built by the same Go version that release.yml uses.
+func TestCISmokeTestsReleaseToolchain(t *testing.T) {
 	release := setupGoVersion(t, "release.yml", "goreleaser")
 	snapshot := setupGoVersion(t, "ci.yml", "build-and-goreleaser-snapshot")
-	require.Equal(t, release, snapshot, "CI must smoke test the toolchain that builds releases")
-
-	parts := strings.Split(release, ".")
-	require.GreaterOrEqual(t, len(parts), 2, "go-version %q", release)
-	require.Equal(t, "1", parts[0], "go-version %q", release)
-	minor, err := strconv.Atoi(parts[1])
-	require.NoError(t, err, "go-version %q", release)
-	require.GreaterOrEqual(t, minor, 24, "go-version %q", release)
+	require.NotEmpty(t, release)
+	require.Equal(t, release, snapshot)
 }
