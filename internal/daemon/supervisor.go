@@ -251,6 +251,14 @@ func (s *supervisor) failed(step, path string, err error) {
 		zap.String("step", step), zap.String("path", path), zap.Error(err))
 }
 
+// failedCity reports a city's failure once, however often it is tried again.
+func (s *supervisor) failedCity(w *worker, step string, err error) {
+	if report := step + ": " + err.Error(); report != w.reported {
+		w.reported = report
+		s.failed(step, w.city.Path, err)
+	}
+}
+
 // viewID selects a city in the browser; it stays the same across restarts.
 func viewID(path string) string {
 	sum := sha256.Sum256([]byte(path))
