@@ -286,40 +286,7 @@ func (r *Registry) update(change func(*registryDoc) bool) error {
 	if err != nil {
 		return fmt.Errorf("encode registry: %w", err)
 	}
-	return writeFileAtomic(r.Path(), append(data, '\n'), 0o600)
-}
-
-func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp file: %w", err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	_, err = tmp.Write(data)
-	if err == nil {
-		err = tmp.Sync() // or a power cut can leave an empty file behind
-	}
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Chmod(tmp.Name(), mode)
-	}
-	if err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	// Windows refuses the rename while another process has the target open.
-	for attempt := 0; ; attempt++ {
-		err = os.Rename(tmp.Name(), path)
-		if err == nil || attempt >= 50 || runtime.GOOS != "windows" {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err != nil {
-		return fmt.Errorf("replace %s: %w", path, err)
-	}
-	return nil
+	return pathutil.WriteFileAtomic(r.Path(), append(data, '\n'), 0o600)
 }
 
 // canonicalPath is the absolute path with symlinks resolved, as far as the
