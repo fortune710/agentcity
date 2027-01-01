@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/fortune710/agentcity/internal/city"
 	"github.com/fortune710/agentcity/internal/citybuild"
+	"github.com/fortune710/agentcity/internal/daemon"
 	"github.com/fortune710/agentcity/internal/hooks"
 )
 
@@ -46,7 +48,10 @@ func newInitCmd(stdout io.Writer) *cobra.Command {
 					if _, err := fmt.Fprintf(stdout, "Hooks ready for city %q in %s\n", existing.Name, path); err != nil {
 						return err
 					}
-					return printHookSummary(stdout, installed)
+					if err := printHookSummary(stdout, installed); err != nil {
+						return err
+					}
+					return track(cmd.Context(), stdout, path, existing.CityID)
 				}
 				if !errors.Is(err, os.ErrNotExist) {
 					return err
@@ -65,16 +70,24 @@ func newInitCmd(stdout io.Writer) *cobra.Command {
 			if _, err := fmt.Fprintf(stdout, "Initialized city %q in %s/.agentcity/city.json\n", c.Name, path); err != nil {
 				return err
 			}
-			if !installHooks {
-				return nil
+			if installHooks {
+				if err := printHookSummary(stdout, installed); err != nil {
+					return err
+				}
 			}
-			return printHookSummary(stdout, installed)
+			return track(cmd.Context(), stdout, path, c.CityID)
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "City display name (defaults to folder basename)")
 	cmd.Flags().BoolVar(&installHooks, "hooks", false, "Install hooks for detected agents")
 	cmd.Flags().BoolVar(&force, "force", false, "Overwrite an existing city.json")
 	return cmd
+}
+
+// track hands a new city to the background daemon.
+func track(ctx context.Context, stdout io.Writer, path, cityID string) error {
+	registerCity(ctx, path, cityID, daemon.SourceInit)
+	return setUpDaemonOnce(ctx, stdout)
 }
 
 func printHookSummary(out io.Writer, installed []hooks.Installed) error {

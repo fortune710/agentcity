@@ -17,6 +17,16 @@ agentcity init
 agentcity up
 ```
 
+### Background daemon
+
+One background process keeps every city on the machine up to date and serves them all on `127.0.0.1:4747`. The installer and your first `agentcity init` set it up as a per-user service (launchd, systemd or Task Scheduler). Set `AGENTCITY_DAEMON=off` to skip that.
+
+```bash
+agentcity daemon status      # also: enable, disable, start, stop
+agentcity untrack [path]     # stop tracking a city
+agentcity up --standalone    # run a separate server for one folder
+```
+
 ## Development
 
 ```bash

@@ -147,11 +147,15 @@ func newDaemonCmd(stdout io.Writer) *cobra.Command {
 			if pid, ok := handStarted(ctx, m); ok {
 				return fmt.Errorf("a daemon started by hand is running (pid %d): stop it first", pid)
 			}
+			markServiceSetUp(ctx)
 			return m.Install(ctx, spec)
 		})
 	control("disable", "Stop the daemon and remove it from login",
 		"The daemon is removed and will not start at login.",
-		func(ctx context.Context, m service.Manager) error { return m.Uninstall(ctx) })
+		func(ctx context.Context, m service.Manager) error {
+			markServiceSetUp(ctx) // `init` must not bring it back
+			return m.Uninstall(ctx)
+		})
 	control("start", "Start the installed daemon", "Daemon started.",
 		func(ctx context.Context, m service.Manager) error { return m.Start(ctx) })
 	control("stop", "Stop the daemon until the next start or login", "Daemon stopped.",

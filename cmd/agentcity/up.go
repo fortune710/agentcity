@@ -16,6 +16,7 @@ import (
 
 	"github.com/fortune710/agentcity/internal/citybuild"
 	"github.com/fortune710/agentcity/internal/config"
+	"github.com/fortune710/agentcity/internal/daemon"
 	"github.com/fortune710/agentcity/internal/localserver"
 	"github.com/fortune710/agentcity/internal/logging"
 	"github.com/fortune710/agentcity/internal/protocol"
@@ -28,6 +29,7 @@ func newUpCmd(stdout io.Writer) *cobra.Command {
 	var openBrowser bool
 	var all bool
 	var demo bool
+	var standalone bool
 	var roots []string
 	cmd := &cobra.Command{
 		Use:     "up [path]",
@@ -88,6 +90,31 @@ func newUpCmd(stdout io.Writer) *cobra.Command {
 			prev, err := citybuild.Load(active)
 			if err != nil {
 				return err
+			}
+			// The daemon serves every registered city.
+			if all {
+				for _, root := range cityRoots {
+					registerCity(ctx, root, "", daemon.SourceDiscovery)
+				}
+			} else {
+				registerCity(ctx, active, prev.CityID, daemon.SourceUp)
+			}
+			if url := daemonURL(); url != "" {
+				changed := cmd.Flags().Changed
+				if !standalone && !changed("port") && !changed("host") && len(roots) == 0 {
+					if demo {
+						url += "?demo=1"
+					}
+					if openBrowser {
+						_ = openURL(url)
+					}
+					_, err := fmt.Fprintf(stdout, "The AgentCity daemon already serves your cities at %s\n"+
+						"Use --standalone to run a separate server.\n", url)
+					return err
+				}
+				if !changed("port") {
+					port = 0 // the daemon has the usual port
+				}
 			}
 			c, _, fileMetrics, err := citybuild.Rebuild(active, prev)
 			if err != nil {
@@ -197,6 +224,7 @@ func newUpCmd(stdout io.Writer) *cobra.Command {
 	cmd.Flags().BoolVar(&all, "all", false, "Serve all discovered cities")
 	cmd.Flags().BoolVar(&demo, "demo", false, "Open with demo recording mode")
 	cmd.Flags().StringSliceVar(&roots, "roots", nil, "Roots for --all discovery")
+	cmd.Flags().BoolVar(&standalone, "standalone", false, "Serve from here even when the daemon is running")
 	return cmd
 }
 

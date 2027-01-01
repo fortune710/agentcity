@@ -98,11 +98,12 @@ func TestUpAllExposesCitiesAPI(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	stdout := &syncBuffer{}
+	done := make(chan error, 1)
 	go func() {
 		cmd := NewRootCmd(stdout, &syncBuffer{})
 		cmd.SetContext(ctx)
 		cmd.SetArgs([]string{"up", "--all", "--roots", home, "--port", "0"})
-		_ = cmd.Execute()
+		done <- cmd.Execute()
 	}()
 
 	url := waitForUpURL(t, stdout, 8*time.Second)
@@ -113,6 +114,8 @@ func TestUpAllExposesCitiesAPI(t *testing.T) {
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&cities))
 	assert.GreaterOrEqual(t, len(cities), 2)
 	cancel()
+	// A command that is still running would race with the next test's.
+	require.NoError(t, <-done)
 }
 
 func waitForUpURL(t *testing.T, stdout *syncBuffer, timeout time.Duration) string {
