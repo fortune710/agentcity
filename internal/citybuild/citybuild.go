@@ -2,6 +2,7 @@
 package citybuild
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -34,6 +35,10 @@ func Write(root string, c *city.City) error {
 		return err
 	}
 	payload = append(payload, '\n')
+	// Leaving an unchanged file alone keeps it out of the user's diffs and editors.
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, payload) { //nolint:gosec
+		return nil
+	}
 	return pathutil.WriteFileAtomic(path, payload, 0o644)
 }
 
