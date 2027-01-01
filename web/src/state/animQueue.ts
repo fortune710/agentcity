@@ -23,13 +23,23 @@ interface PendingAnimation extends SequencedAnimation {
   elapsedMs: number;
 }
 
+/** Most steps one building may hold; older unstarted ones are dropped past this. */
+const MAX_DEPTH = 8;
+
 /** A deterministic per-building FIFO. Call advance with elapsed time from the render clock. */
 export function createAnimationQueue() {
   const queues = new Map<string, PendingAnimation[]>();
   const latest = new Map<string, number>();
-  let snapshotSequence = 0;
+  // Below zero so a freshly restarted server's sequence 0 is still accepted.
+  let snapshotSequence = -1;
 
-  function enqueueBatch(buildingId: string, sequence: number, steps: AnimationStep[]): boolean {
+  /** `before` places the steps ahead of the first unstarted step of that kind. */
+  function enqueueBatch(
+    buildingId: string,
+    sequence: number,
+    steps: AnimationStep[],
+    before?: AnimationKind,
+  ): boolean {
     if (
       !buildingId ||
       !Number.isSafeInteger(sequence) ||
@@ -41,7 +51,13 @@ export function createAnimationQueue() {
       return false;
     }
     const current = queues.get(buildingId) ?? [];
-    current.push(...steps.map((step) => ({ ...step, sequence, elapsedMs: 0 })));
+    const at = current.findIndex((step) => step.kind === before && step.elapsedMs === 0);
+    current.splice(
+      at < 0 ? current.length : at,
+      0,
+      ...steps.map((step) => ({ ...step, sequence, elapsedMs: 0 })),
+    );
+    if (current.length > MAX_DEPTH) current.splice(1, current.length - MAX_DEPTH);
     queues.set(buildingId, current);
     latest.set(buildingId, sequence);
     return true;
@@ -64,6 +80,9 @@ export function createAnimationQueue() {
         durationMs: step.durationMs,
         progress: step.elapsedMs / step.durationMs,
       };
+    },
+    pending(buildingId: string): readonly SequencedAnimation[] {
+      return queues.get(buildingId) ?? [];
     },
     advance(elapsedMs: number): CompletedAnimation[] {
       const completed: CompletedAnimation[] = [];
@@ -107,10 +126,20 @@ export function createAnimationQueue() {
         if (!buildingIds.has(id) || last <= sequence) latest.delete(id);
       }
     },
+    /** After a reconnect: server sequences may restart, and only growth is still meaningful. */
+    rebase(): void {
+      for (const [id, queue] of queues) {
+        const growth = queue.filter((step) => step.kind === "growth");
+        if (growth.length) queues.set(id, growth);
+        else queues.delete(id);
+      }
+      latest.clear();
+      snapshotSequence = -1;
+    },
     reset(): void {
       queues.clear();
       latest.clear();
-      snapshotSequence = 0;
+      snapshotSequence = -1;
     },
   };
 }

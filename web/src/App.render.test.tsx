@@ -8,15 +8,19 @@ vi.mock("./scene/webgl2/WebGL2Scene", () => ({
   WebGL2Scene: ({
     snapshot,
     tests,
+    construction,
   }: {
     snapshot: { buildings: { id: string }[]; name?: string };
     tests?: Record<string, { status: string; previous: string | null }>;
+    construction?: { cranes: object; growth: object };
   }) => {
     sceneRecords.snapshots.push(snapshot);
     return (
       <div
         data-testid="webgl2-scene"
         data-buildings={String(snapshot.buildings.length)}
+        data-cranes={Object.keys(construction?.cranes ?? {}).join(",")}
+        data-growth={Object.keys(construction?.growth ?? {}).join(",")}
         data-test-status={tests?.b_demo_000?.status}
         data-test-previous={tests?.b_demo_000?.previous}
         data-test-previous-2={tests?.b_demo_001?.previous}
@@ -251,5 +255,55 @@ describe("App city rendering", () => {
       expect(screen.getByTestId("renderer-badge")).toHaveTextContent("WebGPU");
     });
     expect(screen.queryByTestId("quality-badge")).not.toBeInTheDocument();
+  });
+
+  it("drives cranes and floor growth from live agent events", async () => {
+    window.history.replaceState({}, "", "/?renderer=webgl2");
+    vi.stubGlobal("WebSocket", FakeSocket);
+    const fetchSpy = vi.fn().mockResolvedValue({ ok: true, status: 202 });
+    vi.stubGlobal("fetch", fetchSpy);
+    const { App } = await import("./App");
+    const { act } = await import("@testing-library/react");
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByTestId("webgl2-scene")).toBeInTheDocument();
+    });
+    const sock = FakeSocket.instances.at(-1);
+    vi.useFakeTimers();
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const send = (type: string, seq: number, payload: unknown) => {
+      act(() => {
+        sock?.onmessage?.({ data: JSON.stringify({ type, seq, payload }) } as MessageEvent);
+      });
+    };
+    const tick = (ms: number) => {
+      act(() => {
+        now += ms;
+        vi.advanceTimersByTime(ms);
+      });
+    };
+    const scene = () => screen.getByTestId("webgl2-scene");
+
+    send("city.snapshot", 1, DEMO_CITY_SNAPSHOT);
+    send("agent.intent", 2, { sessionId: "s1", buildingId: "b_demo_000" });
+    tick(400);
+    expect(scene()).toHaveAttribute("data-cranes", "b_demo_000");
+
+    send("building.updated", 3, { buildingId: "b_demo_000", newLoc: 900, tier: "tower" });
+    send("building.updated", 4, { buildingId: "b_demo_000", newLoc: 950, tier: "tower" });
+    send("building.updated", 5, { buildingId: "b_demo_000", newLoc: 990, tier: "tower" });
+    expect(scene()).toHaveAttribute("data-growth", "b_demo_000");
+    send("agent.edited", 6, { sessionId: "s1", buildingId: "b_demo_000" });
+    send("agent.idle", 7, { sessionId: "s1" });
+    tick(3000);
+    expect(scene()).toHaveAttribute("data-cranes", "");
+    expect(scene()).toHaveAttribute("data-growth", "");
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/client-logs",
+      expect.objectContaining({
+        body: expect.stringContaining('"event":"anim_queue.coalesced"') as string,
+      }),
+    );
   });
 });

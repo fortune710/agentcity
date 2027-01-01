@@ -205,3 +205,21 @@ export async function logBenchmarkSampled(fields: BenchmarkSampledFields): Promi
   logger.info("renderer.benchmark_sampled", payload);
   await postClientLog(payload);
 }
+
+export interface AnimQueueFields {
+  renderer: "webgpu" | "webgl2";
+  city_id: string;
+  building_id: string;
+  queue_depth: number;
+  snapshot_seq: number;
+  duration_ms: number;
+}
+
+export async function logAnimQueue(
+  event: "anim_queue.coalesced" | "anim_queue.reconciled",
+  fields: AnimQueueFields,
+): Promise<void> {
+  const payload = { event, browser: browserId(), session_id: getSessionId(), ...fields };
+  logger.info(event, payload);
+  await postClientLog(payload);
+}
