@@ -127,6 +127,16 @@ func TestListenHonorsCustomHostAndPreferences(t *testing.T) {
 	assert.Equal(t, "on", prefs.ReducedEffects)
 }
 
+func TestPreferencesNormalized(t *testing.T) {
+	got, invalid := Preferences{Weather: "sunny", TimeOfDay: "night"}.Normalized()
+	assert.Equal(t, Preferences{Weather: "random", TimeOfDay: "night", ReducedEffects: "auto"}, got)
+	assert.Equal(t, []string{"weather"}, invalid)
+
+	got, invalid = Preferences{}.Normalized()
+	assert.Equal(t, DefaultPreferences(), got)
+	assert.Empty(t, invalid)
+}
+
 func TestWebSocketRejectsCrossSiteOrigin(t *testing.T) {
 	srv := startServer(t, Options{Port: 0})
 	req, err := http.NewRequest(http.MethodGet, srv.URL()+"/ws", nil)

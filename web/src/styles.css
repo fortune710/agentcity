@@ -135,3 +135,43 @@ body,
   white-space: nowrap;
   border: 0;
 }
+
+.settings {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 2;
+  display: grid;
+  justify-items: end;
+  gap: 0.4rem;
+}
+
+.settings button,
+.settings select {
+  font: inherit;
+  color: inherit;
+  background: #fff;
+  border: 1px solid #8eb6c9;
+  border-radius: 0.4rem;
+  padding: 0.3rem 0.6rem;
+}
+
+.settings-panel {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  text-align: left;
+  background: rgba(220, 236, 248, 0.96);
+  border-radius: 0.5rem;
+  box-shadow: 0 8px 24px rgba(16, 35, 58, 0.18);
+}
+
+.settings-panel label {
+  display: grid;
+  grid-template-columns: 8rem 9rem;
+  align-items: center;
+}
+
+.app-demo .settings {
+  display: none;
+}

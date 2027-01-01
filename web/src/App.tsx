@@ -14,11 +14,13 @@ import {
   type Construction,
 } from "./state/buildingAnimationController";
 import { logAnimQueue, logCrew } from "./state/clientLogger";
+import { useVisualSettings } from "./state/visualSettings";
 import { createWsStore, type WsEnvelope, type WsState } from "./state/wsStore";
 import { DemoMode } from "./ui/DemoMode";
 import { DiffDrawer } from "./ui/DiffDrawer";
 import { isDemoQuery } from "./ui/demoQuery";
 import { Hud } from "./ui/Hud";
+import { SettingsDrawer } from "./ui/SettingsDrawer";
 
 type Animations = ReturnType<typeof createBuildingAnimationController>;
 
@@ -225,6 +227,7 @@ export function App() {
     () => benchmarkCountFromQuery(typeof window === "undefined" ? "" : window.location.search),
     [],
   );
+  const visual = useVisualSettings(typeof window === "undefined" ? "" : window.location.search);
   const [qualityTier, setQualityTier] = useState<QualityTier>(
     () => qualityFromQuery(typeof window === "undefined" ? "" : window.location.search) ?? "high",
   );
@@ -263,6 +266,7 @@ export function App() {
           demo={demo}
         />
       ) : null}
+      <SettingsDrawer settings={visual.settings} onChange={visual.update} />
       <DemoMode enabled={demo} />
       <div
         className="viewport"
@@ -280,6 +284,8 @@ export function App() {
               store.requestDiff(buildingId);
             }}
             onQualityChange={setQualityTier}
+            settings={visual.settings}
+            settingsReady={visual.ready}
           />
         ) : null}
       </div>

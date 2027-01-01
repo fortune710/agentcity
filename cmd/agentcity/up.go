@@ -12,9 +12,11 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"go.uber.org/zap"
 
 	"github.com/fortune710/agentcity/internal/config"
 	"github.com/fortune710/agentcity/internal/localserver"
+	"github.com/fortune710/agentcity/internal/logging"
 	"github.com/fortune710/agentcity/internal/protocol"
 	"github.com/fortune710/agentcity/internal/watcher"
 )
@@ -120,13 +122,21 @@ func newUpCmd(stdout io.Writer) *cobra.Command {
 			}
 			defer func() { _ = w.Close() }()
 
+			prefs, invalid := localserver.Preferences(cfg.Visual).Normalized()
+			if len(invalid) > 0 {
+				logging.FromContext(ctx).Warn("preferences.invalid",
+					zap.String("event", "preferences.invalid"),
+					zap.Strings("fields", invalid),
+				)
+			}
+
 			srv, err := localserver.Listen(localserver.Options{
 				Host:          host,
 				Port:          port,
 				Snapshot:      snap,
 				Root:          active,
 				CityID:        c.CityID,
-				Preferences:   localserver.DefaultPreferences(),
+				Preferences:   prefs,
 				CitiesHandler: citiesHandler,
 				MoveHints:     w,
 			})

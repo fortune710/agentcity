@@ -102,3 +102,17 @@ func TestSaveRejectsFileAsDirectory(t *testing.T) {
 	err := Save(filepath.Join(blocker, "config.yaml"), Default())
 	require.Error(t, err)
 }
+
+func TestLoadVisualPreferences(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("visual:\n  weather: fog\n  timeOfDay: night\n  reducedEffects: off\n"), 0o600))
+
+	cfg, err := Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, VisualConfig{Weather: "fog", TimeOfDay: "night", ReducedEffects: "off"}, cfg.Visual)
+
+	require.NoError(t, Save(path, cfg))
+	again, err := Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, cfg.Visual, again.Visual)
+}

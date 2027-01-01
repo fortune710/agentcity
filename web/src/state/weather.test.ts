@@ -1,13 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  pickWeather,
-  rotationDelay,
-  timeOfDayFromQuery,
-  useWeather,
-  WEATHERS,
-  type WeatherSetting,
-} from "./weather";
+import { pickWeather, rotationDelay, useWeather, WEATHERS, type WeatherSetting } from "./weather";
 
 const MINUTE = 60_000;
 
@@ -75,14 +68,5 @@ describe("useWeather", () => {
     rerender({ setting: "fog" });
     advance(60 * MINUTE);
     expect(result.current).toBe("fog");
-  });
-});
-
-describe("time of day query", () => {
-  it("reads a known value and ignores anything else", () => {
-    expect(timeOfDayFromQuery("?timeOfDay=night")).toBe("night");
-    expect(timeOfDayFromQuery("?timeOfDay=golden-hour")).toBe("golden-hour");
-    expect(timeOfDayFromQuery("?timeOfDay=noon")).toBeNull();
-    expect(timeOfDayFromQuery("")).toBeNull();
   });
 });

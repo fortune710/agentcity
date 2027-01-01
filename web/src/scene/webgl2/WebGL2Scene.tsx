@@ -28,7 +28,8 @@ import {
   logWeather,
 } from "../../state/clientLogger";
 import type { Construction } from "../../state/buildingAnimationController";
-import { timeOfDayFromQuery, useWeather, type WeatherChange } from "../../state/weather";
+import { DEFAULT_SETTINGS, effectsFor, type VisualSettings } from "../../state/visualSettings";
+import { useWeather, type WeatherChange } from "../../state/weather";
 import {
   ALL_PART_KINDS,
   groupPartsByKind,
@@ -42,7 +43,7 @@ import {
   disposeKitPartResources,
   kitPartPickIds,
 } from "./kitSceneResources";
-import { reducedEffectsFromQuery, totalParticleCap, weatherFromQuery } from "./particlePools";
+import { totalParticleCap } from "./particlePools";
 import { buildCitySceneModel, type CitySnapshotInput, type SceneBuilding } from "./sceneModel";
 import { fillTestMarkerMatrices } from "./testMarkers";
 import { createTrafficUpdater } from "./trafficUpdater";
@@ -99,6 +100,9 @@ export interface WebGL2SceneProps {
   construction?: Construction;
   onPick?: (buildingId: string) => void;
   onQualityChange?: (tier: QualityTier) => void;
+  settings?: VisualSettings;
+  /** False while config-file defaults are still loading, so they apply without a fade. */
+  settingsReady?: boolean;
 }
 
 export interface AgentCityPerfStats {
@@ -126,6 +130,8 @@ export function WebGL2Scene({
   construction,
   onPick,
   onQualityChange,
+  settings: visual = DEFAULT_SETTINGS,
+  settingsReady = true,
 }: WebGL2SceneProps) {
   const started = useRef(performance.now());
   const model = useMemo(() => buildCitySceneModel(snapshot), [snapshot]);
@@ -142,8 +148,7 @@ export function WebGL2Scene({
     [extent, model.buildings.length],
   );
 
-  const search = readSearch();
-  const timeOfDay = timeOfDayFromQuery(search) ?? "daylight";
+  const { timeOfDay } = visual;
   const onWeather = useCallback<WeatherChange>(
     (state, mode, nextChangeMs) => {
       void logWeather({
@@ -157,9 +162,9 @@ export function WebGL2Scene({
     },
     [model.cityId, timeOfDay],
   );
-  const weather = useWeather(weatherFromQuery(search) ?? "random", onWeather);
+  const weather = useWeather(visual.weather, onWeather);
   const look = useRef(atmosphereFor("clear", "daylight"));
-  const reducedEffects = reducedEffectsFromQuery(search) || tier === "low";
+  const { reducedEffects, precipitation } = effectsFor(visual.reducedEffects, tier);
   const visualTests = useMemo(() => resolveVisualTests(model.cityId, tests), [model.cityId, tests]);
 
   useEffect(() => {
@@ -217,6 +222,7 @@ export function WebGL2Scene({
       <AtmosphereRig
         weather={weather}
         timeOfDay={timeOfDay}
+        settled={settingsReady}
         look={look}
         model={model}
         reducedEffects={reducedEffects}
@@ -229,6 +235,7 @@ export function WebGL2Scene({
         construction={construction}
         look={look}
         reducedEffects={reducedEffects}
+        precipitation={precipitation}
         onPick={onPick}
         tier={tier}
         onTier={setTier}
@@ -259,6 +266,7 @@ function CityMeshes({
   construction,
   look,
   reducedEffects,
+  precipitation,
   onPick,
   tier,
   onTier,
@@ -270,6 +278,7 @@ function CityMeshes({
   construction?: Construction;
   look: RefObject<Atmosphere>;
   reducedEffects: boolean;
+  precipitation: boolean;
   onPick?: (buildingId: string) => void;
   tier: QualityTier;
   onTier: (tier: QualityTier) => void;
@@ -356,7 +365,9 @@ function CityMeshes({
       {reducedEffects ? <Water model={model} /> : <ShaderWater model={model} />}
       {!reducedEffects ? <ContactShadows buildings={model.buildings} /> : null}
       <Lots model={model} />
-      <WeatherParticles model={model} look={look} reducedEffects={reducedEffects} />
+      {precipitation ? (
+        <WeatherParticles model={model} look={look} reducedEffects={reducedEffects} />
+      ) : null}
       <TestParticles model={model} tests={tests} reducedEffects={reducedEffects} />
       {lod ? (
         <DistrictMassing model={model} />
