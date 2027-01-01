@@ -1,10 +1,22 @@
 {
-  "event_name": "PostToolUse",
-  "sessionId": "sess_portable_3",
+  "hook_event_name": "PostToolUse",
+  "session_id": "sess_portable_3",
   "cwd": "/city",
-  "tool": "file.modify",
-  "input": {
-    "op": "delete",
-    "file_path": "old/file.go"
-  }
+  "tool_use_id": "tu_3",
+  "tool_name": "apply_patch",
+  "tool_input": {
+    "command": "*** Delete File: old/file.go"
+  },
+  "tool_profile": {
+    "name": "file.modify",
+    "input": {
+      "operations": [
+        {
+          "kind": "delete",
+          "path": "old/file.go"
+        }
+      ]
+    }
+  },
+  "tool_result": {}
 }

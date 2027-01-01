@@ -42,6 +42,8 @@ func TestHookCLIPostsToLocalServer(t *testing.T) {
 	assert.Less(t, time.Since(start), 250*time.Millisecond)
 	assert.Equal(t, "/hooks/portable", gotPath)
 	assert.JSONEq(t, string(payload), string(gotBody))
+	// Agent Plugins 1.1 treats any stdout other than a result object as invalid; {} is not "no opinion".
+	assert.Empty(t, stdout.String())
 
 	entries := logs.FilterMessage("hook.dispatched_cli").All()
 	require.NotEmpty(t, entries)

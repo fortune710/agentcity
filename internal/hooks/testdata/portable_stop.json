@@ -1,4 +1,6 @@
 {
   "hook_event_name": "Stop",
-  "session_id": "sess_portable_6"
+  "session_id": "sess_portable_6",
+  "cwd": "/city",
+  "continuation_active": false
 }

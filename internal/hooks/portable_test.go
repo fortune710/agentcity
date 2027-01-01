@@ -95,32 +95,100 @@ func TestPortableLogsNormalizedEvent(t *testing.T) {
 	assert.Equal(t, AgentPortable, got["agent"])
 }
 
-func TestAgentPluginHooksJSONSchemaRules(t *testing.T) {
-	require.NotEmpty(t, AgentPluginHooksJSON)
+func TestPortableEmitsOneEventPerFileOperation(t *testing.T) {
+	root := t.TempDir()
+	n := NewNormalizer(Options{Root: root, Adapters: []Adapter{PortableAdapter{}}})
+	body, err := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse", "session_id": "s", "cwd": root,
+		"tool_use_id": "t", "tool_name": "apply_patch", "tool_input": map[string]any{},
+		"tool_profile": map[string]any{"name": "file.modify", "input": map[string]any{"operations": []map[string]string{
+			{"kind": "edit", "path": "a.go"}, {"kind": "write", "path": "b.go"},
+		}}},
+	})
+	require.NoError(t, err)
+
+	evs, _, err := n.Normalize(AgentPortable, body)
+	require.NoError(t, err)
+	require.Len(t, evs, 2)
+	assert.Equal(t, "a.go", evs[0].File)
+	assert.Equal(t, "b.go", evs[1].File)
+}
+
+func TestPortableIgnoresToolsThatDoNotModifyFiles(t *testing.T) {
+	root := t.TempDir()
+	n := NewNormalizer(Options{Root: root, Adapters: []Adapter{PortableAdapter{}}})
+	cases := map[string]map[string]any{
+		"file.read profile": {
+			"tool_name": "Read", "tool_input": map[string]string{"file_path": "a.go"},
+			"tool_profile": map[string]any{"name": "file.read", "input": map[string]string{"path": "a.go"}},
+		},
+		"unprofiled read":   {"tool_name": "Read", "tool_input": map[string]string{"file_path": "a.go"}},
+		"unprofiled search": {"tool_name": "grep", "tool_input": map[string]string{"path": "a.go"}},
+	}
+	for name, payload := range cases {
+		for _, event := range []string{"PreToolUse", "PostToolUse"} {
+			payload["hook_event_name"], payload["session_id"], payload["cwd"] = event, "s", root
+			body, err := json.Marshal(payload)
+			require.NoError(t, err)
+			evs, _, err := n.Normalize(AgentPortable, body)
+			require.NoError(t, err)
+			assert.Empty(t, evs, "%s %s", event, name)
+		}
+	}
+}
+
+func TestPortableFallsBackToNativeInputWithoutProfile(t *testing.T) {
+	root := t.TempDir()
+	n := NewNormalizer(Options{Root: root, Adapters: []Adapter{PortableAdapter{}}})
+	body, err := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse", "session_id": "s", "cwd": root,
+		"tool_name": "Write", "tool_input": map[string]string{"file_path": "a.go"},
+	})
+	require.NoError(t, err)
+
+	evs, _, err := n.Normalize(AgentPortable, body)
+	require.NoError(t, err)
+	require.Len(t, evs, 1)
+	assert.Equal(t, TypeIntent, evs[0].Type)
+	assert.Equal(t, "a.go", evs[0].File)
+}
+
+// The Agent Plugins 1.1.0 schemas are closed: unknown fields invalidate the component.
+func TestAgentPluginPackageConformsToSpec(t *testing.T) {
+	dir := filepath.Join("..", "..", "plugins", "agent-plugin")
 
 	var manifest map[string]any
-	require.NoError(t, json.Unmarshal(AgentPluginHooksJSON, &manifest))
-	assert.EqualValues(t, 1, manifest["version"])
+	raw, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(raw, &manifest))
+	assert.Equal(t, "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json", manifest["$schema"])
 	assert.Equal(t, "agentcity", manifest["name"])
 
-	hooks, ok := manifest["hooks"].(map[string]any)
-	require.True(t, ok)
-	for _, key := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"} {
-		_, exists := hooks[key]
-		assert.True(t, exists, "missing hook %s", key)
+	var config map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(AgentPluginHooksJSON, &config))
+	assert.ElementsMatch(t, []string{"$schema", "hooks"}, keys(config))
+	assert.JSONEq(t, `"https://agent-plugins.org/schemas/1.1.0/hooks.schema.json"`, string(config["$schema"]))
+
+	var events map[string][]map[string]any
+	require.NoError(t, json.Unmarshal(config["hooks"], &events))
+	assert.ElementsMatch(t,
+		[]string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"}, keys(events))
+	for event, handlers := range events {
+		require.Len(t, handlers, 1, event)
+		assert.ElementsMatch(t, []string{"command", "args"}, keys(handlers[0]), event)
+		assert.Equal(t, "agentcity", handlers[0]["command"], event)
+		assert.Equal(t, []any{"hook", "portable"}, handlers[0]["args"], event)
 	}
 
-	pre, ok := hooks["PreToolUse"].([]any)
-	require.True(t, ok)
-	require.NotEmpty(t, pre)
-	entry, ok := pre[0].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "file.modify", entry["matcher"])
-	cmd, _ := entry["command"].(string)
-	assert.Contains(t, cmd, "agentcity hook")
-
-	// plugins path stays in sync with embed
-	disk, err := os.ReadFile(filepath.Join("..", "..", "plugins", "agent-plugin", "hooks.json"))
+	disk, err := os.ReadFile(filepath.Join(dir, "hooks.json"))
 	require.NoError(t, err)
 	assert.JSONEq(t, string(AgentPluginHooksJSON), string(disk))
+}
+
+func keys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
 }

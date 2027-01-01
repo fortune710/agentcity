@@ -2,9 +2,20 @@
   "hook_event_name": "PreToolUse",
   "session_id": "sess_portable_1",
   "cwd": "/city",
-  "tool_name": "file.modify",
+  "tool_use_id": "tu_1",
+  "tool_name": "Edit",
   "tool_input": {
-    "operation": "edit",
     "file_path": "internal/hooks/portable.go"
+  },
+  "tool_profile": {
+    "name": "file.modify",
+    "input": {
+      "operations": [
+        {
+          "kind": "edit",
+          "path": "internal/hooks/portable.go"
+        }
+      ]
+    }
   }
 }

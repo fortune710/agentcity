@@ -2,10 +2,21 @@
   "hook_event_name": "PreToolUse",
   "session_id": "sess_portable_4",
   "cwd": "/city",
-  "tool_name": "file.modify",
+  "tool_use_id": "tu_4",
+  "tool_name": "apply_patch",
   "tool_input": {
-    "operation": "move",
-    "from_path": "a/old.go",
-    "to_path": "b/new.go"
+    "command": "*** Move to: b/new.go"
+  },
+  "tool_profile": {
+    "name": "file.modify",
+    "input": {
+      "operations": [
+        {
+          "kind": "move",
+          "from": "a/old.go",
+          "to": "b/new.go"
+        }
+      ]
+    }
   }
 }

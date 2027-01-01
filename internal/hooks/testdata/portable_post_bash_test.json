@@ -1,8 +1,20 @@
 {
   "hook_event_name": "PostToolUse",
   "session_id": "sess_portable_5",
-  "tool_name": "Bash",
+  "cwd": "/city",
+  "tool_use_id": "tu_5",
+  "tool_name": "run_command",
   "tool_input": {
-    "command": "vitest run"
+    "CommandLine": "vitest run"
+  },
+  "tool_profile": {
+    "name": "shell",
+    "input": {
+      "command": "vitest run"
+    }
+  },
+  "tool_result": {
+    "output": "ok",
+    "exit_code": 0
   }
 }

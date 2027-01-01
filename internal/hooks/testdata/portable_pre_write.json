@@ -2,9 +2,20 @@
   "hook_event_name": "PreToolUse",
   "session_id": "sess_portable_2",
   "cwd": "/city",
-  "tool_name": "file.modify",
+  "tool_use_id": "tu_2",
+  "tool_name": "write_file",
   "tool_input": {
-    "operation": "write",
-    "path": "cmd/agentcity/hook.go"
+    "Path": "cmd/agentcity/hook.go"
+  },
+  "tool_profile": {
+    "name": "file.modify",
+    "input": {
+      "operations": [
+        {
+          "kind": "write",
+          "path": "cmd/agentcity/hook.go"
+        }
+      ]
+    }
   }
 }
