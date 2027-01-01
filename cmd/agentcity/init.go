@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -41,7 +42,7 @@ func newInitCmd(stdout io.Writer) *cobra.Command {
 					_, err = fmt.Fprintf(stdout, "Installed hooks for city %q in %s\n", existing.Name, path)
 					return err
 				}
-				if !os.IsNotExist(err) {
+				if !errors.Is(err, os.ErrNotExist) {
 					return err
 				}
 			}
