@@ -7,10 +7,26 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/fortune710/agentcity/internal/logging"
 )
 
+func requireInstall(t *testing.T, root string) {
+	t.Helper()
+	_, err := InstallProjectHooks(root)
+	require.NoError(t, err)
+}
+
+func requireInstallError(t *testing.T, root string) {
+	t.Helper()
+	_, err := InstallProjectHooks(root)
+	require.Error(t, err)
+}
+
 func TestInstallDetectedProjectHooksPreservesAndIsIdempotent(t *testing.T) {
-	t.Setenv("PATH", "")
+	isolateAgents(t)
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, ".claude"), 0o755))
 	require.NoError(t, os.Mkdir(filepath.Join(root, ".cursor"), 0o755))
@@ -18,7 +34,7 @@ func TestInstallDetectedProjectHooksPreservesAndIsIdempotent(t *testing.T) {
 	cursor := filepath.Join(root, ".cursor", "hooks.json")
 	require.NoError(t, os.WriteFile(claude, []byte(`{"permissions":{"allow":["Bash"]},"hooks":{"PreToolUse":[{"matcher":"Existing"}]}}`), 0o600))
 	require.NoError(t, os.WriteFile(cursor, []byte(`{"version":1,"hooks":{"stop":[{"command":"existing-hook"}]}}`), 0o600))
-	require.NoError(t, InstallProjectHooks(root))
+	requireInstall(t, root)
 	firstClaude, err := os.ReadFile(claude)
 	require.NoError(t, err)
 	firstCursor, err := os.ReadFile(cursor)
@@ -27,7 +43,7 @@ func TestInstallDetectedProjectHooksPreservesAndIsIdempotent(t *testing.T) {
 	require.Contains(t, string(firstClaude), "/hooks/claude")
 	require.Contains(t, string(firstCursor), "existing-hook")
 	require.Contains(t, string(firstCursor), "agentcity hook cursor")
-	require.NoError(t, InstallProjectHooks(root))
+	requireInstall(t, root)
 	secondClaude, err := os.ReadFile(claude)
 	require.NoError(t, err)
 	secondCursor, err := os.ReadFile(cursor)
@@ -41,19 +57,19 @@ func TestInstallDetectedProjectHooksPreservesAndIsIdempotent(t *testing.T) {
 }
 
 func TestInstallProjectHooksRejectsInvalidExistingConfig(t *testing.T) {
-	t.Setenv("PATH", "")
+	isolateAgents(t)
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, ".cursor"), 0o755))
 	path := filepath.Join(root, ".cursor", "hooks.json")
 	require.NoError(t, os.WriteFile(path, []byte(`{"hooks":"bad"}`), 0o600))
-	require.Error(t, InstallProjectHooks(root))
+	requireInstallError(t, root)
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, `{"hooks":"bad"}`, string(got))
 }
 
 func TestInstallProjectHooksValidatesAllBeforeWriting(t *testing.T) {
-	t.Setenv("PATH", "")
+	isolateAgents(t)
 	root := t.TempDir()
 	for _, dir := range []string{".claude", ".cursor"} {
 		require.NoError(t, os.Mkdir(filepath.Join(root, dir), 0o755))
@@ -62,54 +78,54 @@ func TestInstallProjectHooksValidatesAllBeforeWriting(t *testing.T) {
 	cursor := filepath.Join(root, ".cursor", "hooks.json")
 	require.NoError(t, os.WriteFile(claude, []byte(`{"permissions":{}}`), 0o600))
 	require.NoError(t, os.WriteFile(cursor, []byte(``), 0o600))
-	require.Error(t, InstallProjectHooks(root))
+	requireInstallError(t, root)
 	got, err := os.ReadFile(claude)
 	require.NoError(t, err)
 	require.Equal(t, `{"permissions":{}}`, string(got))
 }
 
 func TestInstallProjectHooksRejectsSymlinkConfig(t *testing.T) {
-	t.Setenv("PATH", "")
+	isolateAgents(t)
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, ".cursor"), 0o755))
 	target := filepath.Join(root, "target.json")
 	require.NoError(t, os.WriteFile(target, []byte(`{}`), 0o600))
 	path := filepath.Join(root, ".cursor", "hooks.json")
 	require.NoError(t, os.Symlink(target, path))
-	require.Error(t, InstallProjectHooks(root))
+	requireInstallError(t, root)
 	info, err := os.Lstat(path)
 	require.NoError(t, err)
 	require.NotZero(t, info.Mode()&os.ModeSymlink)
 }
 
 func TestInstallProjectHooksRejectsSymlinkDirectory(t *testing.T) {
-	t.Setenv("PATH", "")
+	isolateAgents(t)
 	root := t.TempDir()
 	external := t.TempDir()
 	require.NoError(t, os.Symlink(external, filepath.Join(root, ".cursor")))
-	require.Error(t, InstallProjectHooks(root))
+	requireInstallError(t, root)
 	_, err := os.Stat(filepath.Join(external, "hooks.json"))
 	require.True(t, os.IsNotExist(err))
 }
 
 func TestGenericAgentsDirectoryAloneDoesNotDetectAntigravity(t *testing.T) {
-	t.Setenv("PATH", "")
+	isolateAgents(t)
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, ".agents"), 0o755))
-	require.NoError(t, InstallProjectHooks(root))
+	requireInstall(t, root)
 	_, err := os.Stat(filepath.Join(root, ".agents", "hooks.json"))
 	require.True(t, os.IsNotExist(err))
 }
 
 func TestInstallDoesNotOverwriteConfigChangedAfterPlanning(t *testing.T) {
-	t.Setenv("PATH", "")
+	isolateAgents(t)
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, ".cursor"), 0o755))
 	path := filepath.Join(root, ".cursor", "hooks.json")
 	require.NoError(t, os.WriteFile(path, []byte(`{"version":1,"hooks":{}}`), 0o600))
 	planned, err := planProjectHooks(root)
 	require.NoError(t, err)
-	require.Len(t, planned, 1)
+	require.Len(t, planned, 3)
 	changed := []byte(`{"version":1,"hooks":{"stop":[{"command":"new-user-hook"}]}}`)
 	require.NoError(t, os.WriteFile(path, changed, 0o600))
 	require.Error(t, writeProjectHookConfig(planned[0]))
@@ -119,12 +135,12 @@ func TestInstallDoesNotOverwriteConfigChangedAfterPlanning(t *testing.T) {
 }
 
 func TestInstallDoesNotOverwriteConfigCreatedAfterPlanning(t *testing.T) {
-	t.Setenv("PATH", "")
+	isolateAgents(t)
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, ".cursor"), 0o755))
 	planned, err := planProjectHooks(root)
 	require.NoError(t, err)
-	require.Len(t, planned, 1)
+	require.Len(t, planned, 3)
 	path := filepath.Join(root, ".cursor", "hooks.json")
 	created := []byte(`{"version":1,"hooks":{}}`)
 	require.NoError(t, os.WriteFile(path, created, 0o600))
@@ -132,4 +148,55 @@ func TestInstallDoesNotOverwriteConfigCreatedAfterPlanning(t *testing.T) {
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, created, got)
+}
+
+func TestInstallReportsEachConfigAndIsIdempotent(t *testing.T) {
+	home, _ := isolateAgents(t)
+	require.NoError(t, os.Mkdir(filepath.Join(home, ".codex"), 0o750))
+	root := t.TempDir()
+
+	first, err := InstallProjectHooks(root)
+	require.NoError(t, err)
+	require.Equal(t, []Installed{
+		{Agent: AgentCodex, Path: ".codex/hooks.json", Status: StatusCreated},
+		{Agent: AgentPortable, Path: ".agentcity/agent-plugin/plugin.json", Status: StatusCreated},
+		{Agent: AgentPortable, Path: ".agentcity/agent-plugin/hooks.json", Status: StatusCreated},
+	}, first)
+
+	second, err := InstallProjectHooks(root)
+	require.NoError(t, err)
+	for _, item := range second {
+		require.Equal(t, StatusUnchanged, item.Status, item.Path)
+	}
+}
+
+func TestInstallWritesTheAgentPluginPackage(t *testing.T) {
+	isolateAgents(t)
+	root := t.TempDir()
+	_, err := InstallProjectHooks(root)
+	require.NoError(t, err)
+
+	for _, name := range []string{"plugin.json", "hooks.json"} {
+		got, err := os.ReadFile(filepath.Join(root, ".agentcity", "agent-plugin", name))
+		require.NoError(t, err)
+		want, err := os.ReadFile(filepath.Join("..", "..", "plugins", "agent-plugin", name))
+		require.NoError(t, err)
+		require.JSONEq(t, string(want), string(got))
+	}
+}
+
+func TestInstallLogsWhatItWrote(t *testing.T) {
+	home, _ := isolateAgents(t)
+	require.NoError(t, os.Mkdir(filepath.Join(home, ".claude"), 0o750))
+	core, logs := observer.New(zap.InfoLevel)
+	prev := logging.L()
+	logging.SetDefault(zap.New(core))
+	t.Cleanup(func() { logging.SetDefault(prev) })
+
+	_, err := InstallProjectHooks(t.TempDir())
+	require.NoError(t, err)
+
+	entries := logs.FilterMessage("hooks.installed").All()
+	require.Len(t, entries, 1)
+	require.Equal(t, []any{AgentClaude, AgentPortable}, entries[0].ContextMap()["agents"])
 }

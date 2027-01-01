@@ -7,6 +7,11 @@ import _ "embed"
 //go:embed agent_plugin_hooks.json
 var AgentPluginHooksJSON []byte
 
+// AgentPluginManifestJSON is the plugin.json of the Agent Plugins 1.1 package.
+//
+//go:embed agent_plugin.json
+var AgentPluginManifestJSON []byte
+
 // ClaudeSettingsJSON is the native type:http settings template for init --hooks.
 //
 //go:embed claude_settings.json

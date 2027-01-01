@@ -5,9 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
+	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"time"
+
+	"go.uber.org/zap"
+
+	"github.com/fortune710/agentcity/internal/logging"
 )
 
 type pendingConfig struct {
@@ -16,26 +22,55 @@ type pendingConfig struct {
 	mode      os.FileMode
 	original  []byte
 	existed   bool
+	result    Installed
 }
 
-type projectHookConfig struct {
-	dir, file, executable string
-	template              []byte
+// Install outcomes reported per config file.
+const (
+	StatusCreated   = "created"
+	StatusUpdated   = "updated"
+	StatusUnchanged = "unchanged"
+)
+
+// Installed describes one hook file handled by InstallProjectHooks.
+type Installed struct {
+	Agent  string
+	Path   string // slash-separated, relative to the project root
+	Status string
 }
 
-// InstallProjectHooks installs hooks for agents configured in the project or on PATH.
-// Existing settings and unrelated hook entries are preserved.
-func InstallProjectHooks(root string) error {
+// portablePackageDir holds the Agent Plugins package that users of Copilot, Kiro
+// and other clients without a native fallback add through their plugin manager.
+const portablePackageDir = ".agentcity/agent-plugin"
+
+// InstallProjectHooks writes hook configs for every detected agent, plus the
+// portable plugin package. Existing settings and unrelated hook entries are preserved.
+func InstallProjectHooks(root string) ([]Installed, error) {
+	start := time.Now()
 	pending, err := planProjectHooks(root)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	results := make([]Installed, 0, len(pending))
+	agents := []string{}
 	for _, item := range pending {
-		if err := writeProjectHookConfig(item); err != nil {
-			return err
+		if item.result.Status != StatusUnchanged {
+			if err := writeProjectHookConfig(item); err != nil {
+				return nil, err
+			}
+		}
+		results = append(results, item.result)
+		if !slices.Contains(agents, item.result.Agent) {
+			agents = append(agents, item.result.Agent)
 		}
 	}
-	return nil
+	logging.L().Info("hooks.installed",
+		zap.String("event", "hooks.installed"),
+		zap.Strings("agents", agents),
+		zap.Int("file_count", len(results)),
+		zap.Int64("duration_ms", time.Since(start).Milliseconds()),
+	)
+	return results, nil
 }
 
 // ValidateProjectHooks checks detected configurations before city initialization.
@@ -45,62 +80,76 @@ func ValidateProjectHooks(root string) error {
 }
 
 func planProjectHooks(root string) ([]pendingConfig, error) {
-	configs := []projectHookConfig{
-		{".claude", "settings.json", "claude", ClaudeSettingsJSON},
-		{".codex", "hooks.json", "codex", CodexHooksJSON},
-		{".agents", "hooks.json", "antigravity", AntigravityHooksJSON},
-		{".cursor", "hooks.json", "cursor", CursorHooksJSON},
+	detected, err := DetectAgents(root)
+	if err != nil {
+		return nil, err
 	}
 	var pending []pendingConfig
-	for _, cfg := range configs {
-		dir := filepath.Join(root, cfg.dir)
-		info, err := os.Lstat(dir)
-		if err != nil && !os.IsNotExist(err) {
-			return nil, fmt.Errorf("check %s: %w", dir, err)
-		}
-		if err == nil && !info.IsDir() {
-			return nil, fmt.Errorf("%s is not a directory", dir)
-		}
-		detected := err == nil && cfg.dir != ".agents"
-		if cfg.dir == ".agents" && err == nil {
-			if _, configErr := os.Lstat(filepath.Join(dir, cfg.file)); configErr == nil {
-				detected = true
-			} else if !os.IsNotExist(configErr) {
-				return nil, fmt.Errorf("check %s: %w", dir, configErr)
-			}
-		}
-		if !detected {
-			if _, err := exec.LookPath(cfg.executable); err != nil {
-				continue
-			}
-		}
-		path := filepath.Join(dir, cfg.file)
-		fileInfo, statErr := os.Lstat(path)
-		if statErr != nil && !os.IsNotExist(statErr) {
-			return nil, fmt.Errorf("stat %s: %w", path, statErr)
-		}
-		if statErr == nil && !fileInfo.Mode().IsRegular() {
-			return nil, fmt.Errorf("%s is not a regular file", path)
-		}
-		// #nosec G304 -- path is a fixed agent config beneath the user's selected project.
-		existing, err := os.ReadFile(path)
-		if err != nil && !os.IsNotExist(err) {
-			return nil, fmt.Errorf("read %s: %w", path, err)
-		}
-		if statErr == nil && len(existing) == 0 {
-			return nil, fmt.Errorf("%s is empty", path)
-		}
-		merged, err := mergeProjectHooks(existing, cfg.template)
+	for _, agent := range detected {
+		item, err := planConfig(root, agent.Agent, path.Join(agent.dir, agent.file), agent.template)
 		if err != nil {
-			return nil, fmt.Errorf("merge %s: %w", path, err)
+			return nil, err
 		}
-		mode := os.FileMode(0o600)
-		if statErr == nil {
-			mode = fileInfo.Mode().Perm()
+		pending = append(pending, item)
+	}
+	for _, file := range []struct {
+		name     string
+		contents []byte
+	}{{"plugin.json", AgentPluginManifestJSON}, {"hooks.json", AgentPluginHooksJSON}} {
+		item, err := planConfig(root, AgentPortable, path.Join(portablePackageDir, file.name), file.contents)
+		if err != nil {
+			return nil, err
 		}
-		pending = append(pending, pendingConfig{dir, path, merged, mode, existing, statErr == nil})
+		pending = append(pending, item)
 	}
 	return pending, nil
+}
+
+// planConfig computes the new content of one config. Agent configs are merged;
+// the portable package is AgentCity's own, so it is replaced.
+func planConfig(root, agent, rel string, template []byte) (pendingConfig, error) {
+	file := filepath.Join(root, filepath.FromSlash(rel))
+	dir := filepath.Dir(file)
+	fileInfo, statErr := os.Lstat(file)
+	if statErr != nil && !os.IsNotExist(statErr) {
+		return pendingConfig{}, fmt.Errorf("stat %s: %w", file, statErr)
+	}
+	if statErr == nil && !fileInfo.Mode().IsRegular() {
+		return pendingConfig{}, fmt.Errorf("%s is not a regular file", file)
+	}
+	// #nosec G304 -- path is a fixed agent config beneath the user's selected project.
+	existing, err := os.ReadFile(file)
+	if err != nil && !os.IsNotExist(err) {
+		return pendingConfig{}, fmt.Errorf("read %s: %w", file, err)
+	}
+	if statErr == nil && len(existing) == 0 {
+		return pendingConfig{}, fmt.Errorf("%s is empty", file)
+	}
+	contents := bytes.TrimSpace(template)
+	if agent != AgentPortable {
+		contents, err = mergeProjectHooks(existing, template)
+		if err != nil {
+			return pendingConfig{}, fmt.Errorf("merge %s: %w", file, err)
+		}
+	}
+	item := pendingConfig{
+		dir: dir, path: file, contents: contents, mode: 0o600,
+		original: existing, existed: statErr == nil,
+		result: Installed{Agent: agent, Path: rel, Status: StatusCreated},
+	}
+	if statErr == nil {
+		item.mode = fileInfo.Mode().Perm()
+		item.result.Status = StatusUpdated
+		if sameJSON(existing, contents) {
+			item.result.Status = StatusUnchanged
+		}
+	}
+	return item, nil
+}
+
+func sameJSON(a, b []byte) bool {
+	var x, y any
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
 }
 
 func writeProjectHookConfig(item pendingConfig) error {
