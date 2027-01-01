@@ -7,7 +7,6 @@ import {
   particleCap,
   testVisualParticleKinds,
   totalParticleCap,
-  weatherFromQuery,
 } from "./particlePools";
 
 describe("particlePools", () => {
@@ -39,14 +38,12 @@ describe("particlePools", () => {
     expect(pool.liveCount).toBe(1);
   });
 
-  it("reads the weather pin and maps test visuals onto billboard particle kinds", () => {
+  it("maps test visuals onto billboard particle kinds", () => {
     expect(testVisualParticleKinds("fire")).toEqual(["flame", "smoke"]);
     expect(testVisualParticleKinds("extinguish")).toEqual(["steam"]);
     expect(testVisualParticleKinds("smolder")).toEqual(["smoke"]);
     expect(testVisualParticleKinds("none")).toEqual([]);
     expect(totalParticleCap(false)).toBeGreaterThan(totalParticleCap(true));
-    expect(weatherFromQuery("?renderer=webgl2&weather=snow")).toBe("snow");
-    expect(weatherFromQuery("?renderer=webgl2")).toBeNull();
   });
 
   it("emits renderer.effects_initialized with particle caps and reduced_effects", async () => {

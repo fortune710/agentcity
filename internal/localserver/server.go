@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,9 +28,28 @@ type Preferences struct {
 	ReducedEffects string `json:"reducedEffects"`
 }
 
-// DefaultPreferences returns the Phase 1 visual defaults.
+// DefaultPreferences returns the built-in visual defaults.
 func DefaultPreferences() Preferences {
 	return Preferences{Weather: "random", TimeOfDay: "daylight", ReducedEffects: "auto"}
+}
+
+// Normalized replaces empty or unknown values with the defaults and names the unknown fields.
+func (p Preferences) Normalized() (Preferences, []string) {
+	out := DefaultPreferences()
+	var invalid []string
+	pick := func(field, value string, target *string, allowed ...string) {
+		switch {
+		case value == "":
+		case slices.Contains(allowed, value):
+			*target = value
+		default:
+			invalid = append(invalid, field)
+		}
+	}
+	pick("weather", p.Weather, &out.Weather, "random", "clear", "cloudy", "rain", "fog", "snow", "storm")
+	pick("timeOfDay", p.TimeOfDay, &out.TimeOfDay, "daylight", "golden-hour", "night")
+	pick("reducedEffects", p.ReducedEffects, &out.ReducedEffects, "auto", "on", "off")
+	return out, invalid
 }
 
 // Options configures the local HTTP + WebSocket server.
@@ -65,10 +85,7 @@ func Listen(opts Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	prefs := opts.Preferences
-	if prefs.Weather == "" {
-		prefs = DefaultPreferences()
-	}
+	prefs, _ := opts.Preferences.Normalized()
 	s := &Server{
 		hub:           NewHub(opts.Snapshot, opts.Root),
 		ln:            ln,

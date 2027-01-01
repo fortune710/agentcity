@@ -17,7 +17,20 @@ This document records the WebGL 2.0 equivalents for every Miniature Metropolis e
 - `?renderer=webgl2` selects the WebGL 2.0 path.
 - `?weather=clear|cloudy|rain|fog|snow|storm` pins weather. Without it the client picks a random state and rotates every 10–20 minutes with an 8 s cross-fade.
 - `?timeOfDay=daylight|golden-hour|night` sets the lighting. The default is `daylight`.
-- `?reducedEffects=on` lowers particle caps, shadow-map size, and tilt-shift blur radius.
+- `?reducedEffects=auto|on|off` controls the effects budget. `on` turns rain and snow off, lowers status particle caps and shadow-map size, and drops tilt-shift blur and contact shadows. `auto` (the default) lowers the budget, but keeps precipitation, when adaptive quality reaches the low tier.
+
+## Settings
+
+The in-page **Settings** drawer picks weather, time of day and reduced effects. Choices are saved in the browser's `localStorage` only. Optional defaults go in `~/.config/agentcity/config.yaml` and are served by `GET /api/preferences`:
+
+```yaml
+visual:
+  weather: random # or clear, cloudy, rain, fog, snow, storm
+  timeOfDay: daylight # or golden-hour, night
+  reducedEffects: auto # or on, off
+```
+
+Later layers win: built-in defaults, `config.yaml`, saved choices, URL flags, then choices made since the page loaded.
 
 ## Observability
 
@@ -27,6 +40,7 @@ On mount the WebGL 2.0 scene posts:
 - `renderer.effects_initialized` with `renderer: "webgl2"`, `browser`, `particle_cap`, `reduced_effects`, and active effect flags
 - `renderer.shader_error` if a WebGL program fails to compile
 - `weather.changed` with `weather`, `time_of_day`, `mode` (`random` or `pinned`) and `next_change_ms`
+- `visual_settings.changed` when a choice is made in the drawer
 
 ## Status readability
 

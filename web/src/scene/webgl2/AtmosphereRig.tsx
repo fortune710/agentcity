@@ -24,6 +24,7 @@ const corner = new Vector3();
 export function AtmosphereRig({
   weather,
   timeOfDay,
+  settled,
   look,
   model,
   reducedEffects,
@@ -31,6 +32,8 @@ export function AtmosphereRig({
 }: {
   weather: WeatherKind;
   timeOfDay: TimeOfDay;
+  /** Changes made before this turns true appear at once; later ones cross-fade. */
+  settled: boolean;
   /** Receives the blended values each frame, for the precipitation emitters. */
   look: RefObject<Atmosphere>;
   model: CitySceneModel;
@@ -45,15 +48,14 @@ export function AtmosphereRig({
   const hemisphere = useRef<HemisphereLight>(null);
   const bounds = useMemo(() => cityShadowBounds(model.buildings), [model.buildings]);
   const fade = useMemo(() => createCrossfade(atmosphereFor("clear", "daylight")), []);
-  const started = useRef(false);
+  const fading = useRef(false);
 
   useEffect(() => {
     const target = atmosphereFor(weather, timeOfDay);
     fade.retarget(target);
-    // The first weather appears at once; only later changes fade.
-    if (!started.current) fade.step(Number.POSITIVE_INFINITY);
-    started.current = true;
-  }, [fade, weather, timeOfDay]);
+    if (!fading.current) fade.step(Number.POSITIVE_INFINITY);
+    fading.current = settled;
+  }, [fade, weather, timeOfDay, settled]);
 
   useFrame((_, dt) => {
     const next = fade.step(dt);

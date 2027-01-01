@@ -1,4 +1,3 @@
-import { WEATHERS, type WeatherKind } from "../../state/weather";
 import type { TestVisual } from "../testEffects";
 
 export type ParticleKind = "flame" | "smoke" | "steam" | "rain" | "snow";
@@ -183,21 +182,4 @@ export function fillWeather(
       vz: rain ? 0 : 0.2,
     });
   }
-}
-
-export function isWeatherKind(value: string | null): value is WeatherKind {
-  return WEATHERS.some((weather) => weather === value);
-}
-
-/** `?weather=` pins a state, for deterministic screenshots. */
-export function weatherFromQuery(search: string): WeatherKind | null {
-  const raw = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("weather");
-  return isWeatherKind(raw) ? raw : null;
-}
-
-export function reducedEffectsFromQuery(search: string): boolean {
-  const raw = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get(
-    "reducedEffects",
-  );
-  return raw === "on" || raw === "1" || raw === "true";
 }

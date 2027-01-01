@@ -1,5 +1,6 @@
 import { logger } from "../lib/logger";
 import type { CrewEvent } from "./crewController";
+import type { VisualSettings } from "./visualSettings";
 import type { TimeOfDay, WeatherKind } from "./weather";
 
 export interface SceneInitializedFields {
@@ -259,5 +260,16 @@ export async function logWeather(fields: WeatherFields): Promise<void> {
     ...fields,
   };
   logger.info("weather.changed", payload);
+  await postClientLog(payload);
+}
+
+export async function logSettingsChanged(change: Partial<VisualSettings>): Promise<void> {
+  const payload = {
+    event: "visual_settings.changed",
+    browser: browserId(),
+    session_id: getSessionId(),
+    ...change,
+  };
+  logger.info("visual_settings.changed", payload);
   await postClientLog(payload);
 }

@@ -11,6 +11,8 @@ export interface CityCanvasProps {
   construction?: Construction;
   onPick?: WebGL2SceneProps["onPick"];
   onQualityChange?: WebGL2SceneProps["onQualityChange"];
+  settings?: WebGL2SceneProps["settings"];
+  settingsReady?: boolean;
 }
 
 /**
@@ -25,6 +27,8 @@ export function CityCanvas({
   construction,
   onPick,
   onQualityChange,
+  settings,
+  settingsReady,
 }: CityCanvasProps) {
   return (
     <WebGL2Scene
@@ -33,6 +37,8 @@ export function CityCanvas({
       construction={construction}
       onPick={onPick}
       onQualityChange={onQualityChange}
+      settings={settings}
+      settingsReady={settingsReady}
     />
   );
 }

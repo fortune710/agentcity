@@ -16,6 +16,14 @@ type Config struct {
 	SkipPersonalRoots []string        `yaml:"skipPersonalRoots"`
 	Host              string          `yaml:"host"`
 	Telemetry         TelemetryConfig `yaml:"telemetry"`
+	Visual            VisualConfig    `yaml:"visual,omitempty"`
+}
+
+// VisualConfig holds optional defaults for the city's local look.
+type VisualConfig struct {
+	Weather        string `yaml:"weather,omitempty"`
+	TimeOfDay      string `yaml:"timeOfDay,omitempty"`
+	ReducedEffects string `yaml:"reducedEffects,omitempty"`
 }
 
 // Default returns the built-in configuration.
