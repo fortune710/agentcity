@@ -11,9 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/mongodb"
+	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-var mongoURI string
+var mongoURI, redisURL string
 
 func TestMain(m *testing.M) {
 	os.Exit(runWithContainers(m))
@@ -28,6 +29,21 @@ func runWithContainers(m *testing.M) int {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "start mongo:", err)
+		return 1
+	}
+	cache, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image: "redis:7-alpine", ExposedPorts: []string{"6379/tcp"},
+			WaitingFor: wait.ForLog("Ready to accept connections"),
+		},
+		Started: true,
+	})
+	defer func() { _ = testcontainers.TerminateContainer(cache) }()
+	if err == nil {
+		redisURL, err = cache.PortEndpoint(ctx, "6379/tcp", "redis")
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "start redis:", err)
 		return 1
 	}
 	return m.Run()
