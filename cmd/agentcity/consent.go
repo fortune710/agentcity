@@ -70,6 +70,12 @@ func stillConsented(flag string, tty, ci bool) func() bool {
 // runningFlag is the --telemetry value this run was given.
 func runningFlag() string { return strings.ToLower(strings.TrimSpace(telemetryFlag)) }
 
+// optedOut reports whether this run was told not to send telemetry.
+func optedOut() bool {
+	always := config.Config{Telemetry: config.TelemetryConfig{Enabled: true, Prompted: true}}
+	return !config.ResolveEnabled(always, config.ResolveOpts{Env: config.TelemetryEnv(), Flag: runningFlag()})
+}
+
 type consentState struct {
 	cfg         config.Config
 	enabled     bool

@@ -5,11 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -29,6 +32,9 @@ const noPrompt = "agentcity:no-prompt"
 
 const restartDelay = 5 * time.Second
 
+// stopWait is how long a stopped service gets to let go of the daemon's lock.
+var stopWait = 5 * time.Second
+
 // Tests replace these so that nothing is installed or spawned.
 var (
 	newServiceManager = func() (service.Manager, error) { return service.New(service.Options{}) }
@@ -41,6 +47,41 @@ func daemonDir(home string) (string, error) {
 		return filepath.Abs(home)
 	}
 	return daemon.DefaultDir()
+}
+
+// handStarted reports the process id of a daemon that the service did not
+// start, which the service can neither stop nor take over from.
+func handStarted(ctx context.Context, m service.Manager) (int, bool) {
+	status, err := m.Status(ctx)
+	if err != nil || status.State == service.Running {
+		return 0, false
+	}
+	dir, err := daemon.DefaultDir()
+	if err != nil {
+		return 0, false
+	}
+	state, running, err := daemon.Running(dir)
+	return state.PID, err == nil && running
+}
+
+// stopService stops the service and waits for its daemon to be gone.
+func stopService(ctx context.Context, m service.Manager) error {
+	if err := m.Stop(ctx); err != nil {
+		return err
+	}
+	dir, err := daemon.DefaultDir()
+	if err != nil {
+		return err
+	}
+	for deadline := time.Now().Add(stopWait); ; time.Sleep(100 * time.Millisecond) {
+		state, running, err := daemon.Running(dir)
+		if err != nil || !running {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("a daemon started by hand is still running (pid %d): stop it where it runs", state.PID)
+		}
+	}
 }
 
 // serviceSpec describes the background service that runs this program.
@@ -57,6 +98,9 @@ func serviceSpec() (service.Spec, error) {
 	// A service does not inherit this shell's environment.
 	if os.Getenv("AGENTCITY_HOME") != "" {
 		args = append(args, "--home", dir)
+	}
+	if optedOut() {
+		args = append(args, "--telemetry", "off")
 	}
 	// Task Scheduler does not restart a crashed program.
 	if runtime.GOOS == "windows" {
@@ -100,6 +144,9 @@ func newDaemonCmd(stdout io.Writer) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if pid, ok := handStarted(ctx, m); ok {
+				return fmt.Errorf("a daemon started by hand is running (pid %d): stop it first", pid)
+			}
 			return m.Install(ctx, spec)
 		})
 	control("disable", "Stop the daemon and remove it from login",
@@ -108,7 +155,7 @@ func newDaemonCmd(stdout io.Writer) *cobra.Command {
 	control("start", "Start the installed daemon", "Daemon started.",
 		func(ctx context.Context, m service.Manager) error { return m.Start(ctx) })
 	control("stop", "Stop the daemon until the next start or login", "Daemon stopped.",
-		func(ctx context.Context, m service.Manager) error { return m.Stop(ctx) })
+		stopService)
 	cmd.AddCommand(newDaemonStatusCmd(stdout), newDaemonRunCmd())
 	return cmd
 }
@@ -141,9 +188,38 @@ func newDaemonStatusCmd(stdout io.Writer) *cobra.Command {
 				return fmt.Errorf("daemon status: %w", err)
 			}
 			_, err = fmt.Fprintf(stdout, "service:  %s\ndaemon:   %s\ncities:   %d\n", described, process, len(cities))
+			if want, ok := unreachableByHooks(state.URL); err == nil && running && ok {
+				_, err = fmt.Fprintf(stdout, "warning:  agent hooks post to port %d, which something else held when the\n"+
+					"          daemon started. Close it and restart the daemon.\n", want)
+			}
 			return err
 		},
 	}
+}
+
+// unreachableByHooks returns the configured port when the daemon is serving
+// somewhere else.
+func unreachableByHooks(served string) (int, bool) {
+	cfg, err := config.Load(mustConfigPath())
+	if err != nil {
+		return 0, false
+	}
+	address, err := url.Parse(served)
+	if err != nil || address.Port() == "" || address.Port() == strconv.Itoa(cfg.Port) {
+		return 0, false
+	}
+	return cfg.Port, true
+}
+
+// loopbackOnly keeps the daemon, which serves every project on this machine,
+// off the network.
+func loopbackOnly(ctx context.Context, host string) string {
+	if ip := net.ParseIP(host); host == "" || host == "localhost" || (ip != nil && ip.IsLoopback()) {
+		return host
+	}
+	logging.FromContext(ctx).Warn("daemon.host_refused",
+		zap.String("event", "daemon.host_refused"), zap.String("reason", "not a loopback address"))
+	return "127.0.0.1"
 }
 
 func describeService(ctx context.Context) (string, error) {
@@ -200,7 +276,7 @@ func newDaemonRunCmd() *cobra.Command {
 					zap.String("event", "preferences.invalid"), zap.Strings("fields", invalid))
 			}
 			return daemon.Run(ctx, daemon.SupervisorOptions{
-				Registry: daemon.Open(dir), Host: cfg.Host, Port: port, Preferences: prefs,
+				Registry: daemon.Open(dir), Host: loopbackOnly(ctx, cfg.Host), Port: port, Preferences: prefs,
 				Discovery: daemon.DiscoveryOptions{Roots: cfg.ScanRoots, SkipPersonal: cfg.SkipPersonalRoots},
 			})
 		},
@@ -221,7 +297,22 @@ func runKeptAlive(ctx context.Context, dir string, port int) error {
 	if port != 0 {
 		args = append(args, "--port", fmt.Sprint(port))
 	}
+	if telemetryFlag != "" {
+		args = append(args, "--telemetry", telemetryFlag)
+	}
+	// A crash is explained on standard error, which Task Scheduler discards.
+	logs := filepath.Join(dir, "logs")
+	if err := os.MkdirAll(logs, 0o700); err != nil {
+		return fmt.Errorf("create log dir: %w", err)
+	}
+	crashes, err := os.OpenFile(filepath.Join(logs, "daemon.err.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600) // #nosec G304 -- in the agentcity dir
+	if err != nil {
+		return fmt.Errorf("open crash log: %w", err)
+	}
+	defer func() { _ = crashes.Close() }()
 	return keepAlive(ctx, func() *exec.Cmd {
-		return exec.Command(self, args...) // #nosec G204 -- this program
+		cmd := exec.Command(self, args...) // #nosec G204 -- this program
+		cmd.Stderr = crashes
+		return cmd
 	}, restartDelay)
 }
