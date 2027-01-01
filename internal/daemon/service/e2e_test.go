@@ -1,0 +1,113 @@
+package service
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// sleeper is a stand-in daemon. Its number identifies the processes it starts.
+// It takes five seconds to exit, as a daemon with work to finish would.
+func sleeper(number string) Spec {
+	return Spec{
+		Executable: "/bin/sh",
+		Args:       []string{"-c", "trap 'sleep 5; exit 0' TERM; sleep " + number + " & wait"},
+		SearchPath: "/usr/bin:/bin",
+	}
+}
+
+// processes lists "pid command" of the running processes that hold number.
+func processes(t *testing.T, number string) []string {
+	t.Helper()
+	cmd := exec.Command("ps", "-ax", "-o", "pid=,command=")
+	out, err := cmd.Output()
+	require.NoError(t, err)
+	var found []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.Contains(line, number) {
+			found = append(found, strings.TrimSpace(line))
+		}
+	}
+	return found
+}
+
+func kill(t *testing.T, line string) {
+	t.Helper()
+	pid, err := strconv.Atoi(strings.Fields(line)[0])
+	require.NoError(t, err)
+	if process, err := os.FindProcess(pid); err == nil {
+		_ = process.Kill() // it may have gone with its parent
+	}
+}
+
+// TestRealServiceManager registers a real service that only sleeps. It changes
+// the machine's service manager, so it runs only when asked to (in CI).
+func TestRealServiceManager(t *testing.T) {
+	if os.Getenv("AGENTCITY_SERVICE_E2E") != "1" {
+		t.Skip("set AGENTCITY_SERVICE_E2E=1 on a throwaway machine to run")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	defer cancel()
+	opts := Options{}
+	if runtime.GOOS == "darwin" {
+		opts.Home = t.TempDir() // launchctl loads a plist from any folder
+	}
+	m, err := New(opts)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = m.Uninstall(context.Background()) })
+	logDir := t.TempDir()
+	install := func(number string) {
+		t.Helper()
+		spec := sleeper(number)
+		spec.LogDir = logDir
+		require.NoError(t, m.Install(ctx, spec))
+	}
+	waitFor := func(step string, want State, number string) {
+		t.Helper()
+		var status Status
+		var running []string
+		ok := assert.Eventually(t, func() bool {
+			status, err = m.Status(ctx)
+			running = processes(t, number)
+			return err == nil && status.State == want && (len(running) > 0) == (want == Running)
+		}, 3*time.Minute, time.Second)
+		t.Logf("%-22s state=%q enabled=%t processes=%q error=%v", step, status.State, status.Enabled, running, err)
+		require.True(t, ok, "%s: never became %s", step, want)
+	}
+
+	install("3217")
+	waitFor("installed", Running, "3217")
+
+	install("3218")
+	waitFor("reinstalled", Running, "3218")
+	assert.Empty(t, processes(t, "3217"), "the old program was stopped")
+
+	before := processes(t, "3218")
+	for _, line := range before {
+		kill(t, line)
+	}
+	assert.Eventually(t, func() bool {
+		now := processes(t, "3218")
+		return len(now) > 0 && now[0] != before[0]
+	}, 3*time.Minute, time.Second, "a crashed daemon was not restarted")
+	waitFor("restarted after kill", Running, "3218")
+
+	require.NoError(t, m.Stop(ctx))
+	waitFor("stopped", Stopped, "3218")
+	require.NoError(t, m.Start(ctx))
+	waitFor("started", Running, "3218")
+	require.NoError(t, m.Uninstall(ctx))
+	status, err := m.Status(ctx)
+	require.NoError(t, err)
+	t.Logf("%-22s state=%q", "uninstalled", status.State)
+	assert.Equal(t, NotInstalled, status.State)
+	assert.Empty(t, processes(t, "3218"))
+}

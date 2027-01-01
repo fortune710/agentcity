@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // Spec says what the service runs.
@@ -47,6 +48,12 @@ type Manager interface {
 	Stop(ctx context.Context) error
 	Status(ctx context.Context) (Status, error)
 }
+
+// Stopping is asynchronous on launchd, and a process gets about 20 s to exit.
+var (
+	exitPoll    = 200 * time.Millisecond
+	exitTimeout = 25 * time.Second
+)
 
 // Runner runs an OS tool and returns its combined output.
 type Runner func(ctx context.Context, name string, args ...string) (string, error)
@@ -88,6 +95,8 @@ func New(opts Options) (Manager, error) {
 	switch opts.GOOS {
 	case "darwin":
 		return &launchd{home: opts.Home, uid: opts.UID, run: opts.Run}, nil
+	case "linux":
+		return &systemd{home: opts.Home, run: opts.Run}, nil
 	default:
 		return nil, fmt.Errorf("%s: %w", opts.GOOS, ErrUnsupported)
 	}
