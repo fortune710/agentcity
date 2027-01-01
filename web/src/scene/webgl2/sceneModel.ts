@@ -145,7 +145,11 @@ export function buildCitySceneModel(snapshot: CitySnapshotInput): CitySceneModel
     };
   });
   const rawDistricts = normalizeDistricts(snapshot, buildings);
-  const denseDistricts = densifyDistrictBounds(rawDistricts, buildings, {
+  // Spare lots count towards a district's size, so their scenery stays inside it.
+  const spareLots = (snapshot.districts ?? []).flatMap((district) =>
+    (district.spareLots ?? []).map((lot) => ({ ...lot, districtId: district.id })),
+  );
+  const denseDistricts = densifyDistrictBounds(rawDistricts, [...buildings, ...spareLots], {
     pad: 1.1,
     minEdge: 6,
     gapX: Math.max(2.4, (snapshot.grid?.roadWidth ?? 1.4) + 1.2),

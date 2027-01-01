@@ -85,20 +85,30 @@ export function densifyDistrictBounds(
     });
   }
 
-  // Pack into a compact 2D street grid (not a single horizontal strip).
-  const cols = Math.max(1, Math.ceil(Math.sqrt(locals.length)));
-  const cellW = Math.max(...locals.map((d) => d.w), minEdge) + gapX;
-  const cellD = Math.max(...locals.map((d) => d.d), minEdge) + gapX;
-  return locals.map((local, i) => {
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-    return {
-      id: local.id,
-      x: col * cellW,
-      z: row * cellD,
-      w: local.w,
-      d: local.d,
-    };
+  return packIntoRows(locals, gapX);
+}
+
+/**
+ * Lay districts out in rows of roughly equal width, so one very large district
+ * does not set the size of every cell. Same-sized districts form a square grid.
+ */
+function packIntoRows(districts: LayoutDistrict[], gap: number): LayoutDistrict[] {
+  const cols = Math.ceil(Math.sqrt(districts.length));
+  const meanW = districts.reduce((sum, d) => sum + d.w, 0) / districts.length;
+  const rowWidth = Math.max(cols * (meanW + gap), ...districts.map((d) => d.w));
+  let x = 0;
+  let z = 0;
+  let rowDepth = 0;
+  return districts.map((district) => {
+    if (x > 0 && x + district.w > rowWidth) {
+      x = 0;
+      z += rowDepth + gap;
+      rowDepth = 0;
+    }
+    const placed = { ...district, x, z };
+    x += district.w + gap;
+    rowDepth = Math.max(rowDepth, district.d);
+    return placed;
   });
 }
 
