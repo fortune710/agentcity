@@ -19,13 +19,15 @@ func TestAntigravityContractFixtures(t *testing.T) {
 	root := t.TempDir()
 	n := NewNormalizer(Options{Root: root, Adapters: []Adapter{AntigravityAdapter{}}})
 	cases := []struct {
-		file     string
-		wantType string
-		wantFile string
+		file        string
+		wantType    string
+		wantFile    string
+		wantTool    string
+		wantSession string
 	}{
-		{"antigravity_pre_write.json", TypeIntent, "internal/hooks/antigravity.go"},
-		{"antigravity_post_replace.json", TypeEdited, "README.md"},
-		{"antigravity_stop.json", TypeIdle, ""},
+		{"antigravity_pre_write.json", TypeIntent, "internal/hooks/antigravity.go", "write_file", "ag_sess_1"},
+		{"antigravity_post_replace.json", TypeEdited, "README.md", "edit_file", "ag_sess_2"},
+		{"antigravity_stop.json", TypeIdle, "", "", "ag_sess_3"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
@@ -35,13 +37,30 @@ func TestAntigravityContractFixtures(t *testing.T) {
 			require.Len(t, evs, 1)
 			assert.Equal(t, tc.wantType, evs[0].Type)
 			assert.Equal(t, AgentAntigravity, evs[0].Agent)
-			assert.NotEmpty(t, evs[0].SessionID)
+			assert.Equal(t, tc.wantSession, evs[0].SessionID)
+			assert.Equal(t, tc.wantTool, evs[0].Tool)
 			if tc.wantFile != "" {
 				assert.Equal(t, tc.wantFile, evs[0].File)
 				assert.NotEmpty(t, evs[0].BuildingID)
 			}
 		})
 	}
+}
+
+func TestAntigravityNativeTargetFile(t *testing.T) {
+	root := t.TempDir()
+	n := NewNormalizer(Options{Root: root, Adapters: []Adapter{AntigravityAdapter{}}})
+	raw, err := json.Marshal(map[string]any{
+		"hookEventName": "PreToolUse", "conversationId": "native-legacy", "cwd": root,
+		"toolCall": map[string]any{"name": "write_to_file", "args": map[string]string{"TargetFile": "legacy.go"}},
+	})
+	require.NoError(t, err)
+	evs, _, err := n.Normalize(AgentAntigravity, raw)
+	require.NoError(t, err)
+	require.Len(t, evs, 1)
+	assert.Equal(t, "legacy.go", evs[0].File)
+	assert.Equal(t, "write_to_file", evs[0].Tool)
+	assert.Equal(t, "native-legacy", evs[0].SessionID)
 }
 
 func TestAntigravityPrefersTargetFile(t *testing.T) {

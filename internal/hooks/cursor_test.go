@@ -19,13 +19,14 @@ func TestCursorContractFixtures(t *testing.T) {
 	root := t.TempDir()
 	n := NewNormalizer(Options{Root: root, Adapters: []Adapter{CursorAdapter{}}})
 	cases := []struct {
-		file     string
-		wantType string
-		wantFile string
+		file        string
+		wantType    string
+		wantFile    string
+		wantSession string
 	}{
-		{"cursor_pre_edit.json", TypeIntent, "internal/hooks/cursor.go"},
-		{"cursor_after_edit.json", TypeEdited, "README.md"},
-		{"cursor_stop.json", TypeIdle, ""},
+		{"cursor_pre_edit.json", TypeIntent, "internal/hooks/cursor.go", "cursor_sess_1"},
+		{"cursor_after_edit.json", TypeEdited, "README.md", "cursor_sess_2"},
+		{"cursor_stop.json", TypeIdle, "", "cursor_sess_3"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
@@ -35,7 +36,7 @@ func TestCursorContractFixtures(t *testing.T) {
 			require.Len(t, evs, 1)
 			assert.Equal(t, tc.wantType, evs[0].Type)
 			assert.Equal(t, AgentCursor, evs[0].Agent)
-			assert.NotEmpty(t, evs[0].SessionID)
+			assert.Equal(t, tc.wantSession, evs[0].SessionID)
 			if tc.wantFile != "" {
 				assert.Equal(t, tc.wantFile, evs[0].File)
 				assert.NotEmpty(t, evs[0].BuildingID)
