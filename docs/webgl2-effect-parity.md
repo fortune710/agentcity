@@ -15,7 +15,8 @@ This document records the WebGL 2.0 equivalents for every Miniature Metropolis e
 ## Runtime flags
 
 - `?renderer=webgl2` selects the WebGL 2.0 path.
-- `?weather=clear|cloudy|rain|fog|snow|storm` pins weather for screenshots. The default in this PR is `rain` so precipitation is visible.
+- `?weather=clear|cloudy|rain|fog|snow|storm` pins weather. Without it the client picks a random state and rotates every 10–20 minutes with an 8 s cross-fade.
+- `?timeOfDay=daylight|golden-hour|night` sets the lighting. The default is `daylight`.
 - `?reducedEffects=on` lowers particle caps, shadow-map size, and tilt-shift blur radius.
 
 ## Observability
@@ -25,7 +26,8 @@ On mount the WebGL 2.0 scene posts:
 - `renderer.scene_initialized`
 - `renderer.effects_initialized` with `renderer: "webgl2"`, `browser`, `particle_cap`, `reduced_effects`, and active effect flags
 - `renderer.shader_error` if a WebGL program fails to compile
+- `weather.changed` with `weather`, `time_of_day`, `mode` (`random` or `pinned`) and `next_change_ms`
 
 ## Status readability
 
-Fire, extinguish steam, crane flags, smolder, rain, and snow stay high-contrast. Weather never hides a failing-test fire: flame/smoke pools render above precipitation, and fog is not allowed to wash out status markers.
+Fire, extinguish steam, crane flags, smolder, rain, and snow stay high-contrast. Weather never hides a failing-test fire. Status particles, test markers, crews, lamps and work trucks use materials that ignore scene fog, and are unlit, so dim light does not darken them. Fog reaches at most 50% at the far edge of the city. There are no cloud meshes, which would cover the top-down view; cloud cover is shown as a greyer sky, weaker sun and fainter, softer shadows.

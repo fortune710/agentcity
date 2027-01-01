@@ -54,6 +54,7 @@ vi.mock("../../state/clientLogger", () => ({
   logShaderError: vi.fn().mockResolvedValue(undefined),
   logQualitySteppedDown: vi.fn().mockResolvedValue(undefined),
   logBenchmarkSampled: vi.fn().mockResolvedValue(undefined),
+  logWeather: vi.fn().mockResolvedValue(undefined),
 }));
 
 import { logEffectsInitialized } from "../../state/clientLogger";

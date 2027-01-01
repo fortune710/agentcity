@@ -3,11 +3,11 @@ import { resetClientLogger } from "../../state/clientLogger";
 import {
   PARTICLE_CAPS,
   createParticlePool,
+  fillWeather,
   particleCap,
   testVisualParticleKinds,
   totalParticleCap,
   weatherFromQuery,
-  weatherParticleKinds,
 } from "./particlePools";
 
 describe("particlePools", () => {
@@ -39,18 +39,14 @@ describe("particlePools", () => {
     expect(pool.liveCount).toBe(1);
   });
 
-  it("maps weather and test visuals onto billboard particle kinds", () => {
-    expect(weatherParticleKinds("rain")).toEqual(["rain"]);
-    expect(weatherParticleKinds("storm")).toEqual(["rain"]);
-    expect(weatherParticleKinds("snow")).toEqual(["snow"]);
-    expect(weatherParticleKinds("clear")).toEqual([]);
+  it("reads the weather pin and maps test visuals onto billboard particle kinds", () => {
     expect(testVisualParticleKinds("fire")).toEqual(["flame", "smoke"]);
     expect(testVisualParticleKinds("extinguish")).toEqual(["steam"]);
     expect(testVisualParticleKinds("smolder")).toEqual(["smoke"]);
     expect(testVisualParticleKinds("none")).toEqual([]);
     expect(totalParticleCap(false)).toBeGreaterThan(totalParticleCap(true));
     expect(weatherFromQuery("?renderer=webgl2&weather=snow")).toBe("snow");
-    expect(weatherFromQuery("?renderer=webgl2")).toBe("rain");
+    expect(weatherFromQuery("?renderer=webgl2")).toBeNull();
   });
 
   it("emits renderer.effects_initialized with particle caps and reduced_effects", async () => {
@@ -80,5 +76,16 @@ describe("particlePools", () => {
     expect(body.tilt_shift).toBe(true);
     expect(body.particles).toBe(true);
     expect(typeof body.session_id).toBe("string");
+  });
+
+  it("staggers weather lifetimes so drops do not all respawn in one wave", () => {
+    const pool = createParticlePool("rain", true);
+    let seed = 0;
+    const random = () => (seed = (seed + 0.37) % 1);
+    fillWeather(pool, { minX: 0, maxX: 10, minZ: 0, maxZ: 10 }, 64, random);
+    expect(pool.liveCount).toBe(64);
+    pool.step(1.4);
+    expect(pool.liveCount).toBeGreaterThan(0);
+    expect(pool.liveCount).toBeLessThan(64);
   });
 });

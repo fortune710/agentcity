@@ -1,5 +1,13 @@
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import {
   BoxGeometry,
   ConeGeometry,
@@ -17,8 +25,10 @@ import {
   logEffectsInitialized,
   logSceneInitialized,
   logShaderError,
+  logWeather,
 } from "../../state/clientLogger";
 import type { Construction } from "../../state/buildingAnimationController";
+import { timeOfDayFromQuery, useWeather, type WeatherChange } from "../../state/weather";
 import {
   ALL_PART_KINDS,
   groupPartsByKind,
@@ -39,12 +49,13 @@ import { createTrafficUpdater } from "./trafficUpdater";
 import {
   ContactShadows,
   ShaderWater,
-  SunLight,
   TestParticles,
   TiltShiftRig,
   WeatherParticles,
 } from "./WebGL2Effects";
 import { createAdaptiveQuality } from "./adaptiveQuality";
+import { atmosphereFor, type Atmosphere } from "./atmosphere";
+import { AtmosphereRig } from "./AtmosphereRig";
 import { growthScales, scaleParts } from "./construction";
 import { Rigs } from "./Rigs";
 import { Trucks } from "./Trucks";
@@ -132,7 +143,22 @@ export function WebGL2Scene({
   );
 
   const search = readSearch();
-  const weather = weatherFromQuery(search);
+  const timeOfDay = timeOfDayFromQuery(search) ?? "daylight";
+  const onWeather = useCallback<WeatherChange>(
+    (state, mode, nextChangeMs) => {
+      void logWeather({
+        renderer: "webgl2",
+        city_id: model.cityId,
+        weather: state,
+        time_of_day: timeOfDay,
+        mode,
+        next_change_ms: nextChangeMs,
+      });
+    },
+    [model.cityId, timeOfDay],
+  );
+  const weather = useWeather(weatherFromQuery(search) ?? "random", onWeather);
+  const look = useRef(atmosphereFor("clear", "daylight"));
   const reducedEffects = reducedEffectsFromQuery(search) || tier === "low";
   const visualTests = useMemo(() => resolveVisualTests(model.cityId, tests), [model.cityId, tests]);
 
@@ -188,20 +214,20 @@ export function WebGL2Scene({
       }}
     >
       <CameraRig framing={framing} />
-      <color attach="background" args={["#8eb6c9"]} />
-      <ambientLight intensity={0.4} />
-      <SunLight
+      <AtmosphereRig
+        weather={weather}
+        timeOfDay={timeOfDay}
+        look={look}
         model={model}
         reducedEffects={reducedEffects}
         shadowMapSize={settings.shadowMapSize}
       />
-      <hemisphereLight args={["#dcecf8", "#4a6d7c", 0.35]} />
       <GroundPlane extent={extent} />
       <CityMeshes
         model={model}
         tests={visualTests}
         construction={construction}
-        weather={weather}
+        look={look}
         reducedEffects={reducedEffects}
         onPick={onPick}
         tier={tier}
@@ -231,7 +257,7 @@ function CityMeshes({
   model,
   tests,
   construction,
-  weather,
+  look,
   reducedEffects,
   onPick,
   tier,
@@ -242,7 +268,7 @@ function CityMeshes({
   model: ReturnType<typeof buildCitySceneModel>;
   tests: Record<string, BuildingTestState>;
   construction?: Construction;
-  weather: ReturnType<typeof weatherFromQuery>;
+  look: RefObject<Atmosphere>;
   reducedEffects: boolean;
   onPick?: (buildingId: string) => void;
   tier: QualityTier;
@@ -330,7 +356,7 @@ function CityMeshes({
       {reducedEffects ? <Water model={model} /> : <ShaderWater model={model} />}
       {!reducedEffects ? <ContactShadows buildings={model.buildings} /> : null}
       <Lots model={model} />
-      <WeatherParticles model={model} weather={weather} reducedEffects={reducedEffects} />
+      <WeatherParticles model={model} look={look} reducedEffects={reducedEffects} />
       <TestParticles model={model} tests={tests} reducedEffects={reducedEffects} />
       {lod ? (
         <DistrictMassing model={model} />
@@ -659,7 +685,7 @@ function TestMarkerGroup({
   return (
     <instancedMesh ref={meshRef} args={[undefined, undefined, buildings.length]}>
       <sphereGeometry args={[0.45, 10, 10]} />
-      <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.4} />
+      <meshBasicMaterial color={color} fog={false} toneMapped={false} />
     </instancedMesh>
   );
 }
