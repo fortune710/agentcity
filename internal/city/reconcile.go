@@ -2,9 +2,11 @@ package city
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -131,12 +133,16 @@ func Reconcile(c *City, scanned []scanner.File, fileMetrics map[string]metrics.F
 		}
 	}
 	sort.Strings(missing)
+	occ := NewOccupancy()
+	for _, b := range kept {
+		occ.Take(Area(b.Pos, b.Footprint))
+	}
 	for _, rel := range missing {
 		fp := Footprint{W: 1, D: 1}
 		if maxFP, ok := metricFootprint(fileMetrics, rel); ok {
 			fp, _ = clampBuildingFootprint(Footprint{W: maxFP.W, D: maxFP.D}, maxFP, true)
 		}
-		b := restoreMissingBuilding(c, rel, fp)
+		b := restoreMissingBuilding(c, kept, occ, rel, fp)
 		kept = append(kept, b)
 		seenPath[rel] = struct{}{}
 		result.Findings = append(result.Findings, Finding{
@@ -151,21 +157,22 @@ func Reconcile(c *City, scanned []scanner.File, fileMetrics map[string]metrics.F
 	return result, nil
 }
 
-func restoreMissingBuilding(c *City, rel string, fp Footprint) Building {
+func restoreMissingBuilding(c *City, kept []Building, occ *Occupancy, rel string, fp Footprint) Building {
 	dir := path.Dir(rel)
 	di := districtIndexFor(c, dir)
 	if di < 0 {
+		x := nextDistrictX(c, kept)
 		c.Districts = append(c.Districts, District{
 			ID:     NewDistrictID(dir),
 			Path:   dir,
-			Bounds: Bounds{X: 0, Z: 0, W: 24, D: 20},
+			Bounds: Bounds{X: x, Z: 0, W: 24, D: 20},
 			SpareLots: []Bounds{
-				{X: 0, Z: 0, W: 4, D: 4},
+				{X: x, Z: 0, W: 4, D: 4},
 			},
 		})
 		di = len(c.Districts) - 1
 	}
-	pos := claimSpareLot(&c.Districts[di], fp)
+	pos := claimSpareLot(&c.Districts[di], occ, fp)
 	return Building{
 		ID:         NewBuildingID(rel),
 		Path:       strPtrCopy(rel),
@@ -174,6 +181,19 @@ func restoreMissingBuilding(c *City, rel string, fp Footprint) Building {
 		Footprint:  fp,
 		LotStatus:  "occupied",
 	}
+}
+
+// nextDistrictX is the first X to the right of every district and building.
+func nextDistrictX(c *City, kept []Building) float64 {
+	gap := math.Max(2.5, c.Grid.RoadWidth+1)
+	x := 0.0
+	for _, d := range c.Districts {
+		x = math.Max(x, d.Bounds.X+d.Bounds.W+gap)
+	}
+	for _, b := range kept {
+		x = math.Max(x, b.Pos.X+float64(b.Footprint.W)+gap)
+	}
+	return x
 }
 
 func districtIndexFor(c *City, dir string) int {
@@ -185,20 +205,41 @@ func districtIndexFor(c *City, dir string) int {
 	return -1
 }
 
-func claimSpareLot(d *District, fp Footprint) Pos {
-	for i, lot := range d.SpareLots {
-		if int(lot.W) >= fp.W && int(lot.D) >= fp.D {
-			pos := Pos{X: lot.X, Z: lot.Z}
-			d.SpareLots = append(d.SpareLots[:i], d.SpareLots[i+1:]...)
-			return pos
+// claimSpareLot takes ground for fp that nothing stands on: a spare lot it fits
+// in, else any spare lot, else the district's corner or next free grid spot.
+func claimSpareLot(d *District, occ *Occupancy, fp Footprint) Pos {
+	pos, ok := freeSpareLot(d.SpareLots, occ, fp)
+	if !ok {
+		pos = Pos{X: d.Bounds.X, Z: d.Bounds.Z}
+		if !occ.Free(Area(pos, fp)) {
+			pos = occ.Spot(d.Bounds, fp)
 		}
 	}
-	if len(d.SpareLots) > 0 {
-		lot := d.SpareLots[0]
-		d.SpareLots = d.SpareLots[1:]
-		return Pos{X: lot.X, Z: lot.Z}
+	area := Area(pos, fp)
+	occ.Take(area)
+	d.SpareLots = slices.DeleteFunc(d.SpareLots, func(lot Bounds) bool { return !occ.Free(lot) })
+	d.Bounds.D = math.Max(d.Bounds.D, area.Z+area.D-d.Bounds.Z)
+	return pos
+}
+
+func freeSpareLot(lots []Bounds, occ *Occupancy, fp Footprint) (Pos, bool) {
+	var small *Pos
+	for _, lot := range lots {
+		pos := Pos{X: lot.X, Z: lot.Z}
+		if !occ.Free(Area(pos, fp)) {
+			continue
+		}
+		if int(lot.W) >= fp.W && int(lot.D) >= fp.D {
+			return pos, true
+		}
+		if small == nil {
+			small = &pos
+		}
 	}
-	return Pos{X: d.Bounds.X, Z: d.Bounds.Z}
+	if small != nil {
+		return *small, true
+	}
+	return Pos{}, false
 }
 
 func totalLOCExcludingDuplicates(
