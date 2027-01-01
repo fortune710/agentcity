@@ -249,6 +249,26 @@ describe("building animation controller: crews and test lamp", () => {
     expect(view().lamps).toEqual([]);
   });
 
+  it("puts only that session's lamp out for an edit to a file not scanned yet", () => {
+    const { controller, view } = setup();
+    const edits = [
+      () => {
+        controller.agentIntent("new-file", "s1");
+      },
+      () => {
+        controller.agentEdited("new-file", "s1");
+      },
+    ];
+    controller.agentIntent("a", "s1");
+    controller.agentIntent("b", "s2");
+    controller.agentTesting("s2");
+    for (const edit of edits) {
+      controller.agentTesting("s1");
+      edit();
+      expect(view().lamps).toEqual(["b"]);
+    }
+  });
+
   it("shows no lamp for a session with no building, or after a reconnect", () => {
     const { controller, view } = setup();
     controller.agentTesting("stranger");

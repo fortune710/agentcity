@@ -175,6 +175,7 @@ export function createBuildingAnimationController(
       reshape(id, sequence, shape);
     },
     agentIntent(id: string, session: string): void {
+      lamps.delete(session);
       if (!shapes.has(id)) return;
       const crane = cranes.get(id) ?? {
         sessions: new Set<string>(),
@@ -185,11 +186,11 @@ export function createBuildingAnimationController(
       const joined = !crane.sessions.has(session);
       crane.sessions.add(session);
       cranes.set(id, crane);
-      lamps.delete(session);
       crews.dispatch(id, session);
       if (joined) crewLog("crew.deployed", id, session);
     },
     agentEdited(id: string, session: string): void {
+      lamps.delete(session);
       release(id, session);
       crews.touch(session);
     },
