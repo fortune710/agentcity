@@ -68,6 +68,9 @@ jobs:
           go-version: "1.22.x"
           cache: true
       - name: Test daemon packages
+        # Go 1.22's internal linker omits LC_UUID, which macOS 26 requires.
+        env:
+          GOFLAGS: ${{ runner.os == 'macOS' && '-ldflags=-linkmode=external' || '' }}
         run: go test -count=1 ./internal/daemon/...
 
   web-lint-typecheck-test:
