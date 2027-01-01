@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"flag"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -15,9 +17,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+var keeperNumber = flag.String("keeper", "", "run as the Windows keeper of a ping")
+
+// TestKeeperHelper is what the Windows task runs: KeepAlive around a stand-in.
+func TestKeeperHelper(t *testing.T) {
+	if *keeperNumber == "" {
+		t.Skip("only run by the scheduled task")
+	}
+	require.NoError(t, KeepAlive(context.Background(), func() *exec.Cmd {
+		return exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "PING.EXE"), "-n", *keeperNumber, "127.0.0.1") // #nosec G204 -- test
+	}, time.Second))
+}
+
 // sleeper is a stand-in daemon. Its number identifies the processes it starts.
-// It takes five seconds to exit, as a daemon with work to finish would.
+// On unix it takes five seconds to exit, as a daemon with work to finish would.
+// On Windows it runs under KeepAlive, as the daemon does there.
 func sleeper(number string) Spec {
+	if runtime.GOOS == "windows" {
+		return Spec{
+			Executable: os.Args[0],
+			Args:       []string{"-test.run=^TestKeeperHelper$", "-test.timeout=0", "-keeper=" + number},
+		}
+	}
 	return Spec{
 		Executable: "/bin/sh",
 		Args:       []string{"-c", "trap 'sleep 5; exit 0' TERM; sleep " + number + " & wait"},
@@ -46,6 +67,10 @@ func startedBySleeper(line, number string) bool {
 func processes(t *testing.T, number string) []string {
 	t.Helper()
 	cmd := exec.Command("ps", "-ax", "-o", "pid=,command=")
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command",
+			`Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }`)
+	}
 	out, err := cmd.Output()
 	require.NoError(t, err)
 	var found []string

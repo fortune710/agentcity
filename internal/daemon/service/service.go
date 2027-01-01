@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -49,7 +50,8 @@ type Manager interface {
 	Status(ctx context.Context) (Status, error)
 }
 
-// Stopping is asynchronous on launchd, and a process gets about 20 s to exit.
+// Stopping is asynchronous on launchd and Task Scheduler, and a process gets
+// about 20 s to exit.
 var (
 	exitPoll    = 200 * time.Millisecond
 	exitTimeout = 25 * time.Second
@@ -64,6 +66,7 @@ type Options struct {
 	GOOS string
 	Home string
 	UID  int
+	User string // Windows account, as DOMAIN\name
 	Run  Runner
 }
 
@@ -97,6 +100,15 @@ func New(opts Options) (Manager, error) {
 		return &launchd{home: opts.Home, uid: opts.UID, run: opts.Run}, nil
 	case "linux":
 		return &systemd{home: opts.Home, run: opts.Run}, nil
+	case "windows":
+		if opts.User == "" {
+			current, err := user.Current()
+			if err != nil {
+				return nil, fmt.Errorf("resolve current user: %w", err)
+			}
+			opts.User = current.Username
+		}
+		return &taskScheduler{user: opts.User, name: windowsTaskName(opts.User), run: opts.Run}, nil
 	default:
 		return nil, fmt.Errorf("%s: %w", opts.GOOS, ErrUnsupported)
 	}
