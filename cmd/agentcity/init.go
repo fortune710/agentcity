@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -26,6 +27,22 @@ func newInitCmd(stdout io.Writer) *cobra.Command {
 			if installHooks {
 				if err := hooks.ValidateProjectHooks(path); err != nil {
 					return fmt.Errorf("validate hooks: %w", err)
+				}
+			}
+			if installHooks && !force {
+				existing, err := loadCity(path)
+				if err == nil {
+					if cmd.Flags().Changed("name") && name != existing.Name {
+						return fmt.Errorf("city already exists with name %q (use --force to replace it)", existing.Name)
+					}
+					if err := hooks.InstallProjectHooks(path); err != nil {
+						return fmt.Errorf("install hooks: %w", err)
+					}
+					_, err = fmt.Fprintf(stdout, "Installed hooks for city %q in %s\n", existing.Name, path)
+					return err
+				}
+				if !os.IsNotExist(err) {
+					return err
 				}
 			}
 			c, err := city.Init(path, city.Options{Name: name, Force: force})
