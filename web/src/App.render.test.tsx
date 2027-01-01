@@ -12,7 +12,7 @@ vi.mock("./scene/webgl2/WebGL2Scene", () => ({
   }: {
     snapshot: { buildings: { id: string }[]; name?: string };
     tests?: Record<string, { status: string; previous: string | null }>;
-    construction?: { cranes: object; growth: object };
+    construction?: { cranes: object; growth: object; trucks: { to: string | null }[] };
   }) => {
     sceneRecords.snapshots.push(snapshot);
     return (
@@ -21,6 +21,7 @@ vi.mock("./scene/webgl2/WebGL2Scene", () => ({
         data-buildings={String(snapshot.buildings.length)}
         data-cranes={Object.keys(construction?.cranes ?? {}).join(",")}
         data-growth={Object.keys(construction?.growth ?? {}).join(",")}
+        data-trucks={construction?.trucks.map((truck) => truck.to ?? "depot").join(",")}
         data-test-status={tests?.b_demo_000?.status}
         data-test-previous={tests?.b_demo_000?.previous}
         data-test-previous-2={tests?.b_demo_001?.previous}
@@ -289,16 +290,28 @@ describe("App city rendering", () => {
     send("agent.intent", 2, { sessionId: "s1", buildingId: "b_demo_000" });
     tick(400);
     expect(scene()).toHaveAttribute("data-cranes", "b_demo_000");
+    expect(scene()).toHaveAttribute("data-trucks", "b_demo_000");
 
     send("building.updated", 3, { buildingId: "b_demo_000", newLoc: 900, tier: "tower" });
     send("building.updated", 4, { buildingId: "b_demo_000", newLoc: 950, tier: "tower" });
     send("building.updated", 5, { buildingId: "b_demo_000", newLoc: 990, tier: "tower" });
     expect(scene()).toHaveAttribute("data-growth", "b_demo_000");
     send("agent.edited", 6, { sessionId: "s1", buildingId: "b_demo_000" });
-    send("agent.idle", 7, { sessionId: "s1" });
+    send("agent.testing", 7, { sessionId: "s1" });
+    tick(3000);
+    expect(scene()).toHaveAttribute("data-trucks", "b_demo_000");
+    send("agent.idle", 8, { sessionId: "s1" });
+    expect(scene()).toHaveAttribute("data-trucks", "depot");
     tick(3000);
     expect(scene()).toHaveAttribute("data-cranes", "");
     expect(scene()).toHaveAttribute("data-growth", "");
+    expect(scene()).toHaveAttribute("data-trucks", "");
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/client-logs",
+      expect.objectContaining({
+        body: expect.stringContaining('"event":"work_truck.departed"') as string,
+      }),
+    );
     expect(fetchSpy).toHaveBeenCalledWith(
       "/api/client-logs",
       expect.objectContaining({

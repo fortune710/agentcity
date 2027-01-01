@@ -13,7 +13,7 @@ import {
   createBuildingAnimationController,
   type Construction,
 } from "./state/buildingAnimationController";
-import { logAnimQueue } from "./state/clientLogger";
+import { logAnimQueue, logWorkTruck } from "./state/clientLogger";
 import { createWsStore, type WsEnvelope, type WsState } from "./state/wsStore";
 import { DemoMode } from "./ui/DemoMode";
 import { DiffDrawer } from "./ui/DiffDrawer";
@@ -38,7 +38,7 @@ function hudCityName(name: string | undefined): string {
   return name;
 }
 
-const NO_CONSTRUCTION: Construction = { cranes: {}, growth: {} };
+const NO_CONSTRUCTION: Construction = { cranes: {}, growth: {}, trucks: [] };
 
 interface AgentEventPayload {
   sessionId?: string;
@@ -51,6 +51,7 @@ function applyAgentEvent(animations: Animations, type: string, payload: AgentEve
   if (type === "agent.intent") animations.agentIntent(id, session);
   else if (type === "agent.edited") animations.agentEdited(id, session);
   else if (type === "agent.idle") animations.agentIdle(session);
+  else animations.agentActive(session);
 }
 
 function applyBuildingEvent(animations: Animations, event: WsEnvelope, state: WsState) {
@@ -84,14 +85,19 @@ function useCityConnection(renderer: RendererBackend | null) {
 
   useEffect(() => {
     let eventStarted = performance.now();
-    const animations = createBuildingAnimationController((event, fields) => {
-      void logAnimQueue(event, {
-        ...fields,
-        city_id: store.getState().cityId,
-        renderer: rendererRef.current ?? "webgl2",
-        duration_ms: Math.round(performance.now() - eventStarted),
-      });
+    const logContext = () => ({
+      city_id: store.getState().cityId,
+      renderer: rendererRef.current ?? ("webgl2" as const),
+      duration_ms: Math.round(performance.now() - eventStarted),
     });
+    const animations = createBuildingAnimationController(
+      (event, fields) => {
+        void logAnimQueue(event, { ...fields, ...logContext() });
+      },
+      (event, fields) => {
+        void logWorkTruck(event, { ...fields, ...logContext() });
+      },
+    );
     let needsReconnect = false;
     let lastCityId: string | null = null;
     let wasConnected = false;

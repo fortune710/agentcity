@@ -223,3 +223,22 @@ export async function logAnimQueue(
   logger.info(event, payload);
   await postClientLog(payload);
 }
+
+export interface WorkTruckFields {
+  renderer: "webgpu" | "webgl2";
+  city_id: string;
+  building_id: string;
+  /** The coding agent's session, not the browser's. */
+  agent_session_id: string;
+  truck_count: number;
+  duration_ms: number;
+}
+
+export async function logWorkTruck(
+  event: "work_truck.dispatched" | "work_truck.departed",
+  fields: WorkTruckFields,
+): Promise<void> {
+  const payload = { event, browser: browserId(), session_id: getSessionId(), ...fields };
+  logger.info(event, payload);
+  await postClientLog(payload);
+}

@@ -1,4 +1,5 @@
 import { createAnimationQueue } from "./animQueue";
+import { createCrewController, type CrewLog, type Truck } from "./crewController";
 import type { BuildingTestState, SnapshotBuilding } from "./wsStore";
 
 const EXTINGUISH_MS = 1000;
@@ -23,6 +24,7 @@ export interface Construction {
   /** Building id to how far its crane is raised, 0 to 1. */
   cranes: Record<string, number>;
   growth: Record<string, Growth>;
+  trucks: Truck[];
 }
 
 export type AnimQueueLog = (
@@ -37,8 +39,12 @@ interface Crane {
 }
 
 /** Sequences building visuals without delaying authoritative state. */
-export function createBuildingAnimationController(onLog: AnimQueueLog = () => undefined) {
+export function createBuildingAnimationController(
+  onLog: AnimQueueLog = () => undefined,
+  onCrewLog?: CrewLog,
+) {
   const queue = createAnimationQueue();
+  const crews = createCrewController(onCrewLog);
   const targets = new Map<string, Map<number, BuildingTestState>>();
   const settled = new Map<string, BuildingTestState>();
   const shapes = new Map<string, BuildingShape>();
@@ -108,6 +114,7 @@ export function createBuildingAnimationController(onLog: AnimQueueLog = () => un
     targets.clear();
     settled.clear();
     cranes.clear();
+    crews.reset();
     snapshotSeq = 0;
   }
 
@@ -128,6 +135,7 @@ export function createBuildingAnimationController(onLog: AnimQueueLog = () => un
       for (const map of [targets, settled, shapes, growths, cranes]) {
         for (const id of map.keys()) if (!present.has(id)) map.delete(id);
       }
+      crews.retain(present);
       // Enqueue before advancing the queue's snapshot floor, which rejects this sequence after.
       for (const { id, loc = 0, tier } of buildings) {
         if (reshape(id, sequence, { loc, tier })) log("anim_queue.reconciled", id);
@@ -142,12 +150,19 @@ export function createBuildingAnimationController(onLog: AnimQueueLog = () => un
       const crane = cranes.get(id) ?? { sessions: new Set<string>(), level: 0, lingerMs: 0 };
       crane.sessions.add(session);
       cranes.set(id, crane);
+      crews.dispatch(id, session);
     },
     agentEdited(id: string, session: string): void {
       release(id, session);
+      crews.touch(session);
+    },
+    /** Any other sign of life from a session. */
+    agentActive(session: string): void {
+      crews.touch(session);
     },
     agentIdle(session: string): void {
       for (const id of cranes.keys()) release(id, session);
+      crews.leave(session);
     },
     testResult(id: string, sequence: number, state: BuildingTestState): boolean {
       const transitions =
@@ -167,6 +182,7 @@ export function createBuildingAnimationController(onLog: AnimQueueLog = () => un
       const cranesMoved = craneMoving();
       const growing = growths.size > 0;
       advanceCranes(elapsedMs);
+      const trucksMoved = crews.advance(elapsedMs);
       const completed = queue.advance(elapsedMs);
       for (const { buildingId, sequence, kind } of completed) {
         if (kind === "growth") {
@@ -177,7 +193,7 @@ export function createBuildingAnimationController(onLog: AnimQueueLog = () => un
           completeTest(buildingId, sequence, kind);
         }
       }
-      return cranesMoved || growing || completed.length > 0;
+      return cranesMoved || growing || trucksMoved || completed.length > 0;
     },
     overrides(): Record<string, BuildingTestState> {
       const out: Record<string, BuildingTestState> = Object.fromEntries(settled);
@@ -190,7 +206,7 @@ export function createBuildingAnimationController(onLog: AnimQueueLog = () => un
       return out;
     },
     construction(): Construction {
-      const out: Construction = { cranes: {}, growth: {} };
+      const out: Construction = { cranes: {}, growth: {}, trucks: crews.trucks() };
       for (const [id, crane] of cranes) out.cranes[id] = crane.level;
       for (const [id, [next]] of growths) {
         const head = queue.active(id);
@@ -201,7 +217,7 @@ export function createBuildingAnimationController(onLog: AnimQueueLog = () => un
       return out;
     },
     hasWork(): boolean {
-      return craneMoving() || queue.hasWork();
+      return craneMoving() || crews.hasWork() || queue.hasWork();
     },
     /** Same city, new socket: finish visible growth, drop what the server will not resend. */
     reconnect(): void {

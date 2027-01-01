@@ -79,7 +79,9 @@ describe("building animation controller: construction", () => {
 
     controller.agentIdle("s1");
     expect(controller.construction().cranes).toEqual({ a: 1 });
-    expect(controller.hasWork()).toBe(false);
+    controller.advance(5000);
+    controller.advance(5000);
+    expect(controller.advance(1)).toBe(false);
 
     controller.agentIdle("s2");
     controller.advance(1200);
@@ -88,6 +90,8 @@ describe("building animation controller: construction", () => {
     expect(controller.construction().cranes).toEqual({ a: 0.5 });
     controller.advance(200);
     expect(controller.construction().cranes).toEqual({});
+    controller.advance(5000);
+    expect(controller.construction().trucks).toEqual([]);
     expect(controller.hasWork()).toBe(false);
   });
 
@@ -187,5 +191,56 @@ describe("building animation controller: construction", () => {
     controller.reset();
     controller.snapshot(1, [house("a", 80)]);
     expect(controller.construction().growth).toEqual({});
+  });
+});
+
+describe("building animation controller: work trucks", () => {
+  function setup() {
+    const onCrewLog = vi.fn();
+    const controller = createBuildingAnimationController(undefined, onCrewLog);
+    controller.snapshot(1, [house("a")]);
+    return { controller, onCrewLog, trucks: () => controller.construction().trucks };
+  }
+
+  it("dispatches a truck on intent and sends it home when the session idles", () => {
+    const { controller, onCrewLog, trucks } = setup();
+    controller.agentIntent("a", "s1");
+    expect(trucks()).toMatchObject([{ session: "s1", to: "a" }]);
+    expect(controller.hasWork()).toBe(true);
+    controller.advance(5000);
+    controller.agentEdited("a", "s1");
+    expect(trucks()).toMatchObject([{ to: "a", progress: 1 }]);
+    controller.agentIdle("s1");
+    expect(trucks()).toMatchObject([{ to: null }]);
+    controller.advance(5000);
+    expect(trucks()).toEqual([]);
+    expect(onCrewLog).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores intents for unknown buildings", () => {
+    const { controller, trucks } = setup();
+    controller.agentIntent("nope", "s1");
+    expect(trucks()).toEqual([]);
+  });
+
+  it("removes trucks with their building, on reconnect and on reset", () => {
+    const { controller, trucks } = setup();
+    controller.agentIntent("a", "s1");
+    controller.snapshot(2, []);
+    expect(trucks()).toEqual([]);
+    const clears = [
+      () => {
+        controller.reconnect();
+      },
+      () => {
+        controller.reset();
+      },
+    ];
+    for (const clear of clears) {
+      controller.snapshot(1, [house("a")]);
+      controller.agentIntent("a", "s1");
+      clear();
+      expect(trucks()).toEqual([]);
+    }
   });
 });
