@@ -1,0 +1,11 @@
+{
+  "hookEventName": "PostToolUse",
+  "conversationId": "ag_sess_4",
+  "cwd": "/city",
+  "toolCall": {
+    "name": "run_command",
+    "args": {
+      "CommandLine": "go test ./..."
+    }
+  }
+}

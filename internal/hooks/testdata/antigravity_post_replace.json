@@ -1,0 +1,11 @@
+{
+  "hookEventName": "PostToolUse",
+  "conversationId": "ag_sess_2",
+  "cwd": "/city",
+  "toolCall": {
+    "name": "edit_file",
+    "args": {
+      "Path": "README.md"
+    }
+  }
+}

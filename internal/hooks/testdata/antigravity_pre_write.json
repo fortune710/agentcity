@@ -1,0 +1,11 @@
+{
+  "hookEventName": "PreToolUse",
+  "conversationId": "ag_sess_1",
+  "cwd": "/city",
+  "toolCall": {
+    "name": "write_file",
+    "args": {
+      "Path": "internal/hooks/antigravity.go"
+    }
+  }
+}
