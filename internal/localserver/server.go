@@ -124,7 +124,11 @@ func Listen(opts Options) (*Server, error) {
 	mux.HandleFunc("/hooks/", s.handleHooks)
 	mux.HandleFunc("/ws", s.handleWS)
 	mux.Handle("/", spaHandler())
-	s.http = &http.Server{Handler: withRequestID(mux), ReadHeaderTimeout: 5 * time.Second}
+	handler := http.Handler(mux)
+	if isLoopbackHost(opts.Host) {
+		handler = onlyLocalNames(port, handler)
+	}
+	s.http = &http.Server{Handler: withRequestID(handler), ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = s.http.Serve(ln) }()
 	logging.L().Info("localserver.started",
 		zap.String("event", "localserver.started"),
@@ -132,6 +136,26 @@ func Listen(opts Options) (*Server, error) {
 		zap.Int("port", port),
 	)
 	return s, nil
+}
+
+func isLoopbackHost(host string) bool {
+	ip := net.ParseIP(host)
+	return strings.EqualFold(host, "localhost") || (ip != nil && ip.IsLoopback())
+}
+
+// onlyLocalNames refuses requests addressed to any other name. A page on the
+// web can point its own domain at 127.0.0.1 and would otherwise be able to read
+// what this server holds.
+func onlyLocalNames(port int, next http.Handler) http.Handler {
+	number := strconv.Itoa(port)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, asked, err := net.SplitHostPort(r.Host)
+		if err != nil || asked != number || !isLoopbackHost(host) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func bind(host string, port int) (net.Listener, int, error) {
@@ -164,9 +188,15 @@ func (s *Server) Broadcast(env protocol.Envelope) error { return s.BroadcastCity
 
 // Close shuts down HTTP and WebSocket clients.
 func (s *Server) Close() error {
+	var closing sync.WaitGroup
 	for _, c := range s.sortedCities() {
-		c.hub.closeAll()
+		closing.Add(1)
+		go func() {
+			defer closing.Done()
+			c.hub.closeAll()
+		}()
 	}
+	closing.Wait()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	err := s.http.Shutdown(ctx)

@@ -47,6 +47,13 @@ body,
   background: linear-gradient(180deg, rgba(220, 236, 248, 0.95), rgba(220, 236, 248, 0.55));
 }
 
+.city-switcher {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
 .app h1 {
   margin: 0;
   font-size: clamp(2.5rem, 6vw, 4rem);

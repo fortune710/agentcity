@@ -4,9 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -73,7 +72,12 @@ func (h *Hub) Broadcast(env protocol.Envelope) error {
 		select {
 		case c.send <- raw:
 		default:
+			// It fell behind: disconnect it, so that it reconnects and starts
+			// again from a snapshot.
 			h.drop(c)
+			if c.conn != nil {
+				go func(conn *websocket.Conn) { _ = conn.CloseNow() }(c.conn)
+			}
 		}
 	}
 	return nil
@@ -143,26 +147,41 @@ func (h *Hub) preview(buildingID string) protocol.DiffResponse {
 			resp.Preview = b.Path
 			return resp
 		}
-		body, err := os.ReadFile(filepath.Join(h.root, filepath.Clean(b.Path)))
-		if err != nil {
-			return resp
-		}
-		if len(body) > 4096 {
-			body = body[:4096]
-		}
-		resp.Preview = string(body)
+		resp.Preview = readPreview(h.root, b.Path)
 		return resp
 	}
 	return resp
 }
 
+// closeWait is how long shutdown waits for browsers to answer the goodbye.
+const closeWait = time.Second
+
 func (h *Hub) closeAll() {
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	var conns []*websocket.Conn
 	for c := range h.clients {
 		h.drop(c)
 		if c.conn != nil {
-			_ = c.conn.Close(websocket.StatusGoingAway, "server shutdown")
+			conns = append(conns, c.conn)
 		}
+	}
+	h.mu.Unlock()
+	// A silent browser takes seconds to give up on, so close them all at once.
+	var closing sync.WaitGroup
+	for _, conn := range conns {
+		closing.Add(1)
+		go func() {
+			defer closing.Done()
+			_ = conn.Close(websocket.StatusGoingAway, "server shutdown")
+		}()
+	}
+	closed := make(chan struct{})
+	go func() {
+		closing.Wait()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(closeWait):
 	}
 }

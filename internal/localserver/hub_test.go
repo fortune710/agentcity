@@ -208,3 +208,42 @@ func TestPreviewWhileSnapshotsUpdate(t *testing.T) {
 	wg.Wait()
 	assert.Equal(t, "b.go", hub.preview("b_b").Path)
 }
+
+// A browser that stops keeping up must find out, so that it reconnects.
+func TestAClientThatFallsBehindIsDisconnected(t *testing.T) {
+	srv := startServer(t, Options{Port: 0})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	conn := dialWS(ctx, t, srv, originFor(srv))
+	defer func() { _ = conn.CloseNow() }()
+	conn.SetReadLimit(-1)
+	_ = readEnvelope(ctx, t, conn)
+
+	// Large messages fill the socket while the client is not reading.
+	payload, err := json.Marshal(strings.Repeat("x", 1<<20))
+	require.NoError(t, err)
+	for range 200 {
+		require.NoError(t, srv.Broadcast(protocol.Envelope{Type: protocol.TypeBuildingUpdated, Payload: payload}))
+	}
+	for {
+		if _, _, err = conn.Read(ctx); err != nil {
+			break
+		}
+	}
+	require.NotErrorIs(t, err, context.DeadlineExceeded)
+}
+
+// A service is killed if it takes too long to stop.
+func TestSilentClientsDoNotHoldUpShutdown(t *testing.T) {
+	srv := startServer(t, Options{Port: 0})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for range 4 {
+		conn := dialWS(ctx, t, srv, originFor(srv))
+		t.Cleanup(func() { _ = conn.CloseNow() })
+		_ = readEnvelope(ctx, t, conn)
+	}
+	start := time.Now()
+	_ = srv.Close()
+	assert.Less(t, time.Since(start), 4*time.Second)
+}

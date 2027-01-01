@@ -38,3 +38,29 @@ func TestWithin(t *testing.T) {
 		assert.Equal(t, tc.rel, rel, tc.path)
 	}
 }
+
+// On macOS and Windows an agent may report ~/code for a folder named ~/Code.
+// The link stands in for a disk that ignores letter case.
+func TestWithinIgnoresCaseWhereTheDiskDoes(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	root := filepath.Join(base, "Code", "repo")
+	require.NoError(t, os.MkdirAll(root, 0o750))
+	if _, err := os.Stat(filepath.Join(base, "code")); err != nil {
+		if err := os.Symlink("Code", filepath.Join(base, "code")); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+	defer func(previous bool) { foldCase = previous }(foldCase)
+	foldCase = true
+
+	rel, ok := Within(root, filepath.Join(base, "code", "repo", "a", "b.go"))
+	assert.True(t, ok)
+	assert.Equal(t, "a/b.go", rel)
+	rel, ok = Within(root, filepath.Join(base, "code", "REPO-other", "b.go"))
+	assert.False(t, ok, rel)
+
+	foldCase = false
+	_, ok = Within(root, filepath.Join(base, "code", "repo", "a.go"))
+	assert.False(t, ok)
+}

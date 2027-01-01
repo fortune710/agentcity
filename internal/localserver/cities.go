@@ -139,11 +139,12 @@ func (s *Server) handleCities(w http.ResponseWriter) {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 		Path string `json:"path"`
+		Live bool   `json:"live"` // ?city= switches to it
 	}
 	list := []entry{}
 	if s.multi {
 		for _, c := range s.sortedCities() {
-			list = append(list, entry{ID: c.ID, Name: c.Name, Path: c.Root})
+			list = append(list, entry{ID: c.ID, Name: c.Name, Path: c.Root, Live: true})
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
