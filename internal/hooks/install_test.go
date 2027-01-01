@@ -200,3 +200,19 @@ func TestInstallLogsWhatItWrote(t *testing.T) {
 	require.Len(t, entries, 1)
 	require.Equal(t, []any{AgentClaude, AgentPortable}, entries[0].ContextMap()["agents"])
 }
+
+func TestCheckProjectHooksReportsWithoutWriting(t *testing.T) {
+	home, _ := isolateAgents(t)
+	require.NoError(t, os.Mkdir(filepath.Join(home, ".claude"), 0o750))
+	root := t.TempDir()
+
+	got, err := CheckProjectHooks(root)
+	require.NoError(t, err)
+	require.Equal(t, []Wiring{{Agent: AgentClaude, Path: ".claude/settings.json"}}, got)
+	require.NoDirExists(t, filepath.Join(root, ".claude"))
+
+	requireInstall(t, root)
+	got, err = CheckProjectHooks(root)
+	require.NoError(t, err)
+	require.Equal(t, []Wiring{{Agent: AgentClaude, Path: ".claude/settings.json", Wired: true}}, got)
+}

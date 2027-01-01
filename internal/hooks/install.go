@@ -73,6 +73,32 @@ func InstallProjectHooks(root string) ([]Installed, error) {
 	return results, nil
 }
 
+// Wiring is the state of one detected agent's project hook config.
+type Wiring struct {
+	Agent string
+	Path  string // slash-separated, relative to the project root
+	Wired bool
+	Err   error // set when the existing config cannot be read or merged
+}
+
+// CheckProjectHooks reports, without writing, whether each detected agent has AgentCity's hooks.
+func CheckProjectHooks(root string) ([]Wiring, error) {
+	detected, err := DetectAgents(root)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Wiring, 0, len(detected))
+	for _, agent := range detected {
+		rel := path.Join(agent.dir, agent.file)
+		item, err := planConfig(root, agent.Agent, rel, agent.template)
+		out = append(out, Wiring{
+			Agent: agent.Agent, Path: rel,
+			Wired: err == nil && item.result.Status == StatusUnchanged, Err: err,
+		})
+	}
+	return out, nil
+}
+
 // ValidateProjectHooks checks detected configurations before city initialization.
 func ValidateProjectHooks(root string) error {
 	_, err := planProjectHooks(root)
