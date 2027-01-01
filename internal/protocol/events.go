@@ -11,6 +11,7 @@ const (
 	TypeBuildingDeleted = "building.deleted"
 	TypeBuildingTest    = "building.test"
 	TypeAgentIntent     = "agent.intent"
+	TypeAgentTesting    = "agent.testing"
 	TypeAgentEdited     = "agent.edited"
 	TypeAgentIdle       = "agent.idle"
 	TypeDiffRequest     = "diff.request"
@@ -90,6 +91,16 @@ type BuildingUpdated struct {
 	Language     string `json:"language"`
 	Tier         string `json:"tier"`
 	PreviousTier string `json:"previousTier,omitempty"`
+}
+
+// AgentEvent is the payload for agent.intent / agent.testing / agent.edited / agent.idle.
+type AgentEvent struct {
+	SessionID  string `json:"sessionId"`
+	BuildingID string `json:"buildingId,omitempty"`
+	File       string `json:"file,omitempty"`
+	Agent      string `json:"agent,omitempty"`
+	Tool       string `json:"tool,omitempty"`
+	MoveTarget string `json:"moveTarget,omitempty"`
 }
 
 // DiffRequest asks the server for a building's live diff or file preview.

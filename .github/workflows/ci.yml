@@ -48,7 +48,7 @@ jobs:
         run: go test -race -coverprofile=coverage.out $(go list ./... | grep -v /node_modules/)
       - name: Fuzz smoke (parsers when present)
         run: |
-          for dir in internal/scanner internal/metrics internal/tests; do
+          for dir in internal/scanner internal/metrics internal/tests internal/hooks; do
             if [ -d "$dir" ]; then
               go test "./$dir" -fuzz=. -fuzztime=5s || true
             fi

@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"go.uber.org/zap"
 
+	"github.com/fortune710/agentcity/internal/hooks"
 	"github.com/fortune710/agentcity/internal/logging"
 	"github.com/fortune710/agentcity/internal/protocol"
 )
@@ -37,8 +38,11 @@ type Options struct {
 	Port          int
 	Snapshot      protocol.CitySnapshot
 	Root          string
+	CityID        string
 	Preferences   Preferences
 	CitiesHandler http.HandlerFunc
+	HookHandler   http.Handler
+	MoveHints     hooks.MoveHintSink
 }
 
 // Server is a localhost-only city server.
@@ -49,6 +53,7 @@ type Server struct {
 	port          int
 	prefs         Preferences
 	citiesHandler http.HandlerFunc
+	hookHandler   http.Handler
 }
 
 // Listen binds 127.0.0.1 and falls back to the next free port when needed.
@@ -70,6 +75,26 @@ func Listen(opts Options) (*Server, error) {
 		port:          port,
 		prefs:         prefs,
 		citiesHandler: opts.CitiesHandler,
+		hookHandler:   opts.HookHandler,
+	}
+	if s.hookHandler == nil {
+		index := hooks.MapIndex{}
+		for _, b := range opts.Snapshot.Buildings {
+			if b.Path != "" {
+				index[b.Path] = b.ID
+			}
+		}
+		norm := hooks.DefaultNormalizer(hooks.Options{
+			Root:   opts.Root,
+			CityID: opts.CityID,
+			Index:  index,
+		})
+		s.hookHandler = hooks.NewHandler(hooks.HandlerOptions{
+			Normalizer: norm,
+			Hub:        s.hub,
+			Moves:      opts.MoveHints,
+			CityID:     opts.CityID,
+		})
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
@@ -86,6 +111,7 @@ func Listen(opts Options) (*Server, error) {
 		_, _ = w.Write([]byte("[]"))
 	})
 	mux.HandleFunc("/api/client-logs", s.handleClientLogs)
+	mux.HandleFunc("/hooks/", s.handleHooks)
 	mux.HandleFunc("/ws", s.handleWS)
 	mux.Handle("/", spaHandler())
 	s.http = &http.Server{Handler: withRequestID(mux), ReadHeaderTimeout: 5 * time.Second}
@@ -138,6 +164,23 @@ func (s *Server) Close() error {
 		_ = s.ln.Close()
 	}
 	return err
+}
+
+func (s *Server) handleHooks(w http.ResponseWriter, r *http.Request) {
+	// Hooks are localhost-only; reject non-loopback remote addresses defensively.
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil && host != "127.0.0.1" && host != "::1" && host != "localhost" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if s.rejectForeignOrigin(w, r) {
+		return
+	}
+	if s.hookHandler == nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.hookHandler.ServeHTTP(w, r)
 }
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
