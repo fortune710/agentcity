@@ -46,6 +46,7 @@ function useCityConnection() {
   useEffect(() => {
     const animations = createTestAnimationController();
     let needsReset = true;
+    let lastCityId: string | null = null;
     let wasConnected = false;
     let ticker: number | null = null;
     let lastTick = 0;
@@ -71,10 +72,11 @@ function useCityConnection() {
     });
     const unsubEvents = store.subscribeEvents((event) => {
       if (event.type === "city.snapshot") {
-        const reset = needsReset;
+        const next = store.getState();
+        const reset = needsReset || (lastCityId !== null && lastCityId !== next.cityId);
         if (reset) animations.reset();
         needsReset = false;
-        const next = store.getState();
+        lastCityId = next.cityId;
         const buildingIds = next.buildings.map((building) => building.id);
         animations.snapshot(next.snapshotSeq, buildingIds);
         if (reset) animations.restore(next.tests, buildingIds);

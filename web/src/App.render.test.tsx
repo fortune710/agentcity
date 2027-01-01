@@ -153,6 +153,24 @@ describe("App city rendering", () => {
       } as MessageEvent);
     });
     expect(screen.getByTestId("webgl2-scene")).toHaveAttribute("data-test-previous", "pass");
+    act(() => {
+      const reconnected = FakeSocket.instances.at(-1);
+      reconnected?.onmessage?.({
+        data: JSON.stringify({
+          type: "building.test",
+          seq: 2,
+          payload: { buildingId: "b_demo_000", status: "fail", previous: "pass" },
+        }),
+      } as MessageEvent);
+      reconnected?.onmessage?.({
+        data: JSON.stringify({
+          type: "city.snapshot",
+          seq: 3,
+          payload: { ...DEMO_CITY_SNAPSHOT, cityId: "another-city" },
+        }),
+      } as MessageEvent);
+    });
+    expect(screen.getByTestId("webgl2-scene")).not.toHaveAttribute("data-test-status");
   });
 
   it("loads the 5,000-building benchmark fixture from ?benchmark=5000", async () => {

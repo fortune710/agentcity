@@ -46,6 +46,20 @@ afterEach(() => {
 });
 
 describe("wsStore", () => {
+  it("does not retain test or diff state when a snapshot changes cities", () => {
+    const store = createWsStore({
+      url: "ws://127.0.0.1:4747/ws",
+      WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    });
+    store.connect();
+    latest().emit({ type: "city.snapshot", seq: 1, payload: { cityId: "city-a" } });
+    latest().emit({ type: "building.test", seq: 2, payload: { buildingId: "a", status: "fail" } });
+    latest().emit({ type: "diff.response", seq: 3, payload: { buildingId: "a", path: "a.go" } });
+    latest().emit({ type: "city.snapshot", seq: 4, payload: { cityId: "city-b" } });
+    expect(store.getState().tests).toEqual({});
+    expect(store.getState().diff).toBeNull();
+    store.disconnect();
+  });
   it("notifies event listeners only for accepted frames and supports unsubscribe", () => {
     const store = createWsStore({
       url: "ws://127.0.0.1:4747/ws",

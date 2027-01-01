@@ -106,14 +106,17 @@ export function createWsStore(options: {
         districts?: SnapshotDistrict[];
         buildings?: SnapshotBuilding[];
       };
+      const cityId = payload.cityId ?? "";
+      const cityChanged = cityId !== state.cityId;
       setState({
         snapshotSeq,
         lastSeq: env.seq ?? snapshotSeq,
         cityName: payload.name ?? "",
-        cityId: payload.cityId ?? "",
+        cityId,
         grid: payload.grid ?? { unit: 1, roadWidth: 2 },
         districts: payload.districts ?? [],
         buildings: payload.buildings ?? [],
+        ...(cityChanged ? { tests: {}, diff: null } : {}),
       });
       notifyEvent(env);
       return;
