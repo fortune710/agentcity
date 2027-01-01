@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/fortune710/agentcity/internal/city"
+	"github.com/fortune710/agentcity/internal/hooks"
 )
 
 func TestDoctorHealthyEnvironment(t *testing.T) {
@@ -79,4 +80,53 @@ func TestDoctorAntiInflationFindings(t *testing.T) {
 	cmd.SetArgs([]string{"doctor", root, "--verbose"})
 	require.NoError(t, cmd.Execute())
 	assert.Contains(t, stdout.String(), "FAKE_BUILDING")
+}
+
+func TestDoctorReportsHookWiring(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PATH", "")
+	for _, dir := range []string{".codex", ".cursor"} {
+		require.NoError(t, os.Mkdir(filepath.Join(home, dir), 0o750))
+	}
+	root := t.TempDir()
+	_, err := city.Init(root, city.Options{Name: "Wired"})
+	require.NoError(t, err)
+	require.NoError(t, os.Mkdir(filepath.Join(root, ".cursor"), 0o750))
+
+	run := func() string {
+		stdout := &bytes.Buffer{}
+		cmd := NewRootCmd(stdout, &bytes.Buffer{})
+		cmd.SetArgs([]string{"doctor", root})
+		require.NoError(t, cmd.Execute())
+		return stdout.String()
+	}
+
+	before := run()
+	assert.Contains(t, before, "warn\thooks\tcursor: missing from .cursor/hooks.json (run agentcity init --hooks)")
+
+	_, err = hooks.InstallProjectHooks(root)
+	require.NoError(t, err)
+
+	after := run()
+	assert.Contains(t, after, "ok\thooks\tcursor: wired in .cursor/hooks.json")
+	assert.Contains(t, after, "ok\thooks\tcodex: wired in .codex/hooks.json")
+	assert.Contains(t, after, "warn\thooks\tcodex: trust project hooks with /hooks in Codex")
+}
+
+func TestDoctorReportsUnreadableHookConfig(t *testing.T) {
+	t.Setenv("PATH", "")
+	root := t.TempDir()
+	_, err := city.Init(root, city.Options{Name: "Broken"})
+	require.NoError(t, err)
+	require.NoError(t, os.Mkdir(filepath.Join(root, ".cursor"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".cursor", "hooks.json"), []byte("nope"), 0o600))
+
+	stdout := &bytes.Buffer{}
+	cmd := NewRootCmd(stdout, &bytes.Buffer{})
+	cmd.SetArgs([]string{"doctor", root})
+	require.NoError(t, cmd.Execute())
+	assert.Contains(t, stdout.String(), "warn\thooks\t")
+	assert.Contains(t, stdout.String(), ".cursor/hooks.json")
 }

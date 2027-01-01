@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/fortune710/agentcity/internal/config"
+	"github.com/fortune710/agentcity/internal/hooks"
 	"github.com/fortune710/agentcity/internal/logging"
 )
 
@@ -83,6 +84,7 @@ func newDoctorCmd(stdout io.Writer) *cobra.Command {
 				if err != nil {
 					return err
 				}
+				checkHookWiring(abs, printCheck)
 				prev, err := loadCity(abs)
 				if err != nil {
 					printCheck("ERROR", "city", err.Error())
@@ -137,4 +139,29 @@ func newDoctorCmd(stdout io.Writer) *cobra.Command {
 	cmd.Flags().BoolVar(&verbose, "verbose", false, "Show detailed diagnostics")
 	cmd.Flags().IntVar(&port, "port", 0, "Port to probe (default from config)")
 	return cmd
+}
+
+func checkHookWiring(root string, printCheck func(level, name, detail string)) {
+	wiring, err := hooks.CheckProjectHooks(root)
+	if err != nil {
+		printCheck("warn", "hooks", err.Error())
+		return
+	}
+	if len(wiring) == 0 {
+		printCheck("info", "hooks", "no supported coding agent detected")
+		return
+	}
+	for _, w := range wiring {
+		switch {
+		case w.Err != nil:
+			printCheck("warn", "hooks", fmt.Sprintf("%s: cannot check %s: %v", w.Agent, w.Path, w.Err))
+		case !w.Wired:
+			printCheck("warn", "hooks", fmt.Sprintf("%s: missing from %s (run agentcity init --hooks)", w.Agent, w.Path))
+		default:
+			printCheck("ok", "hooks", fmt.Sprintf("%s: wired in %s", w.Agent, w.Path))
+			if w.Agent == hooks.AgentCodex {
+				printCheck("warn", "hooks", "codex: trust project hooks with /hooks in Codex")
+			}
+		}
+	}
 }
