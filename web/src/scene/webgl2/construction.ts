@@ -32,6 +32,8 @@ export function scaleParts<T extends GroundedPart>(
   parts: T[],
   scales: Record<string, number>,
 ): T[] {
+  // The same array back keeps idle re-renders from refilling every instance.
+  if (Object.keys(scales).length === 0) return parts;
   return parts.map((part) => {
     const scale = scales[part.buildingId];
     if (scale === undefined) return part;

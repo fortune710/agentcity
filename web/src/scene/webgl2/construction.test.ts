@@ -35,6 +35,11 @@ describe("construction geometry", () => {
     ]);
   });
 
+  it("leaves the parts array untouched when nothing is growing", () => {
+    const parts = [{ buildingId: "a", y: 2, sy: 4, floors: 4 }];
+    expect(scaleParts(parts, {})).toBe(parts);
+  });
+
   it("stands a crane beside each building, rising with its level", () => {
     const building = model.buildings[0];
     if (!building) throw new Error("fixture has no building");
