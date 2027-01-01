@@ -27,7 +27,11 @@ export function rotationDelay(random: () => number): number {
 }
 
 /** The weather to draw: the pinned state, or one that rotates on a local timer. */
-export function useWeather(setting: WeatherSetting, onChange?: WeatherChange): WeatherKind {
+export function useWeather(
+  setting: WeatherSetting,
+  onChange?: WeatherChange,
+  ready = true,
+): WeatherKind {
   const [rolled, setRolled] = useState<WeatherKind>(() => pickWeather(null, Math.random));
   const report = useRef(onChange);
   useEffect(() => {
@@ -35,6 +39,7 @@ export function useWeather(setting: WeatherSetting, onChange?: WeatherChange): W
   }, [onChange]);
 
   useEffect(() => {
+    if (!ready) return;
     if (setting !== "random") {
       report.current?.(setting, "pinned", null);
       return;
@@ -47,7 +52,7 @@ export function useWeather(setting: WeatherSetting, onChange?: WeatherChange): W
     return () => {
       clearTimeout(timer);
     };
-  }, [setting, rolled]);
+  }, [setting, rolled, ready]);
 
   return setting === "random" ? rolled : setting;
 }

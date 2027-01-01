@@ -162,7 +162,7 @@ export function WebGL2Scene({
     },
     [model.cityId, timeOfDay],
   );
-  const weather = useWeather(visual.weather, onWeather);
+  const weather = useWeather(visual.weather, onWeather, settingsReady);
   const look = useRef(atmosphereFor("clear", "daylight"));
   const { reducedEffects, precipitation } = effectsFor(visual.reducedEffects, tier);
   const visualTests = useMemo(() => resolveVisualTests(model.cityId, tests), [model.cityId, tests]);

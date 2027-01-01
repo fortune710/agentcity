@@ -69,4 +69,16 @@ describe("useWeather", () => {
     advance(60 * MINUTE);
     expect(result.current).toBe("fog");
   });
+
+  it("neither reports nor rotates until settings have loaded", () => {
+    const onChange = vi.fn();
+    const { rerender } = renderHook(
+      ({ ready }: { ready: boolean }) => useWeather("random", onChange, ready),
+      { initialProps: { ready: false } },
+    );
+    advance(60 * MINUTE);
+    expect(onChange).not.toHaveBeenCalled();
+    rerender({ ready: true });
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
 });
