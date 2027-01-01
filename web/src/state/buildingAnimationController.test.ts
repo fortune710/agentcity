@@ -194,6 +194,73 @@ describe("building animation controller: construction", () => {
   });
 });
 
+describe("building animation controller: crews and test lamp", () => {
+  function setup() {
+    const onCrewLog = vi.fn();
+    const controller = createBuildingAnimationController(undefined, onCrewLog);
+    controller.snapshot(1, [house("a"), house("b")]);
+    return {
+      controller,
+      events: () => onCrewLog.mock.calls.map(([event]) => event as string),
+      view: () => controller.construction(),
+    };
+  }
+
+  it("lists every session sharing a rig and keeps the last one while it lowers", () => {
+    const { controller, events, view } = setup();
+    controller.agentIntent("a", "s1");
+    controller.agentIntent("a", "s2");
+    controller.agentIntent("a", "s2");
+    expect(view().sessions.a).toEqual(["s1", "s2"]);
+    expect(events().filter((event) => event === "crew.deployed")).toHaveLength(2);
+    controller.agentEdited("a", "s1");
+    expect(view().sessions.a).toEqual(["s2"]);
+    controller.agentEdited("a", "s2");
+    expect(view().sessions.a).toEqual(["s2"]);
+    controller.advance(5000);
+    expect(view().sessions.a).toBeUndefined();
+  });
+
+  it("lights the roof of the building a testing session is working on", () => {
+    const { controller, events, view } = setup();
+    controller.agentIntent("a", "s1");
+    controller.agentEdited("a", "s1");
+    controller.advance(5000);
+    controller.agentTesting("s1");
+    expect(view().lamps).toEqual(["a"]);
+    expect(events()).toContain("test_lamp.lit");
+    controller.advance(7000);
+    controller.agentTesting("s1");
+    controller.advance(7000);
+    expect(view().lamps).toEqual(["a"]);
+    expect(controller.advance(1500)).toBe(true);
+    expect(view().lamps).toEqual([]);
+  });
+
+  it("puts the lamp out when the session edits again or stops", () => {
+    const { controller, view } = setup();
+    controller.agentIntent("a", "s1");
+    controller.agentTesting("s1");
+    controller.agentIntent("b", "s1");
+    expect(view().lamps).toEqual([]);
+    controller.agentTesting("s1");
+    expect(view().lamps).toEqual(["b"]);
+    controller.agentIdle("s1");
+    expect(view().lamps).toEqual([]);
+  });
+
+  it("shows no lamp for a session with no building, or after a reconnect", () => {
+    const { controller, view } = setup();
+    controller.agentTesting("stranger");
+    expect(view().lamps).toEqual([]);
+    controller.agentIntent("a", "s1");
+    controller.agentTesting("s1");
+    controller.reconnect();
+    expect(view().lamps).toEqual([]);
+    expect(view().sessions).toEqual({});
+  });
+});
+
 describe("building animation controller: work trucks", () => {
   function setup() {
     const onCrewLog = vi.fn();
@@ -214,7 +281,10 @@ describe("building animation controller: work trucks", () => {
     expect(trucks()).toMatchObject([{ to: null }]);
     controller.advance(5000);
     expect(trucks()).toEqual([]);
-    expect(onCrewLog).toHaveBeenCalledTimes(2);
+    const truckEvents = onCrewLog.mock.calls.filter(([event]) =>
+      String(event).startsWith("work_truck."),
+    );
+    expect(truckEvents).toHaveLength(2);
   });
 
   it("ignores intents for unknown buildings", () => {

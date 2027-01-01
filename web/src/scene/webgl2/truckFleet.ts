@@ -76,7 +76,7 @@ function faceShade(x: number, y: number): number {
   return Math.abs(x) > 0.5 ? 0.82 : 0.66;
 }
 
-function part(size: Triple, at: Triple, color: string, tilt = 0): BufferGeometry {
+export function shadedBox(size: Triple, at: Triple, color: string, tilt = 0): BufferGeometry {
   const geometry = new BoxGeometry(...size);
   geometry.rotateZ(tilt);
   geometry.translate(...at);
@@ -94,15 +94,15 @@ function part(size: Triple, at: Triple, color: string, tilt = 0): BufferGeometry
 /** Utility truck facing +x with its wheels on the ground. */
 export function truckGeometry(): BufferGeometry {
   const wheels = [-0.7, 0.65].flatMap((x) =>
-    [-0.48, 0.48].map((z) => part([0.42, 0.42, 0.18], [x, 0.21, z], DARK)),
+    [-0.48, 0.48].map((z) => shadedBox([0.42, 0.42, 0.18], [x, 0.21, z], DARK)),
   );
   return mergeGeometries([
     ...wheels,
-    part([2.1, 0.2, 0.9], [0, 0.42, 0], DARK),
-    part([0.7, 0.75, 0.95], [0.68, 0.9, 0], LIVERY),
-    part([0.08, 0.3, 0.8], [1.05, 1.02, 0], GLASS),
-    part([1.25, 0.5, 0.95], [-0.42, 0.77, 0], LIVERY),
-    part([0.22, 0.4, 0.22], [-0.8, 1.2, 0], DARK),
-    part([1.5, 0.14, 0.14], [-0.2, 1.52, 0], LIVERY, 0.22),
+    shadedBox([2.1, 0.2, 0.9], [0, 0.42, 0], DARK),
+    shadedBox([0.7, 0.75, 0.95], [0.68, 0.9, 0], LIVERY),
+    shadedBox([0.08, 0.3, 0.8], [1.05, 1.02, 0], GLASS),
+    shadedBox([1.25, 0.5, 0.95], [-0.42, 0.77, 0], LIVERY),
+    shadedBox([0.22, 0.4, 0.22], [-0.8, 1.2, 0], DARK),
+    shadedBox([1.5, 0.14, 0.14], [-0.2, 1.52, 0], LIVERY, 0.22),
   ]);
 }

@@ -14,8 +14,11 @@ export interface Truck {
   progress: number;
 }
 
+export type CrewEvent =
+  "work_truck.dispatched" | "work_truck.departed" | "crew.deployed" | "test_lamp.lit";
+
 export type CrewLog = (
-  event: "work_truck.dispatched" | "work_truck.departed",
+  event: CrewEvent,
   fields: { building_id: string; agent_session_id: string; truck_count: number },
 ) => void;
 
@@ -110,6 +113,15 @@ export function createCrewController(onLog: CrewLog = () => undefined) {
         }
       }
       return moved;
+    },
+    /** The building a session is heading to or parked at. */
+    destination(session: string): string | null {
+      const job = jobs.get(session);
+      if (!job) return null;
+      return job.next === undefined ? job.to : job.next;
+    },
+    count(): number {
+      return jobs.size;
     },
     trucks(): Truck[] {
       return [...jobs.values()].map(({ session, from, fromSlot, to, slot, progress }) => ({

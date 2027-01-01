@@ -1,5 +1,5 @@
 import { createAnimationQueue } from "./animQueue";
-import { createCrewController, type CrewLog, type Truck } from "./crewController";
+import { createCrewController, type CrewEvent, type CrewLog, type Truck } from "./crewController";
 import type { BuildingTestState, SnapshotBuilding } from "./wsStore";
 
 const EXTINGUISH_MS = 1000;
@@ -8,6 +8,8 @@ const GROWTH_MS = 900;
 const CRANE_MS = 400;
 /** Keeps the crane visible when an edit starts and ends within a few frames. */
 const CRANE_LINGER_MS = 1200;
+/** Hooks cannot say when a test run ends, so the lamp times out after the last sign of one. */
+const LAMP_MS = 8000;
 
 export interface BuildingShape {
   loc: number;
@@ -21,8 +23,12 @@ export interface Growth {
 }
 
 export interface Construction {
-  /** Building id to how far its crane is raised, 0 to 1. */
+  /** Building id to how far its crew's rig is raised, 0 to 1. */
   cranes: Record<string, number>;
+  /** Building id to the sessions sharing its rig. */
+  sessions: Record<string, string[]>;
+  /** Buildings with a test run in progress. */
+  lamps: string[];
   growth: Record<string, Growth>;
   trucks: Truck[];
 }
@@ -34,6 +40,8 @@ export type AnimQueueLog = (
 
 interface Crane {
   sessions: Set<string>;
+  /** Keeps its colour on the rig while it lowers. */
+  lastSession: string;
   level: number;
   lingerMs: number;
 }
@@ -51,6 +59,8 @@ export function createBuildingAnimationController(
   // One entry per queued growth step, in queue order.
   const growths = new Map<string, Omit<Growth, "progress">[]>();
   const cranes = new Map<string, Crane>();
+  /** Session to the time its test lamp stays lit. */
+  const lamps = new Map<string, number>();
   let snapshotSeq = 0;
 
   function log(event: Parameters<AnimQueueLog>[0], id: string): void {
@@ -83,8 +93,26 @@ export function createBuildingAnimationController(
   function release(id: string, session: string): void {
     const crane = cranes.get(id);
     if (crane?.sessions.delete(session) && crane.sessions.size === 0) {
+      crane.lastSession = session;
       crane.lingerMs = CRANE_LINGER_MS;
     }
+  }
+
+  function crewLog(event: CrewEvent, building: string, session: string): void {
+    onCrewLog?.(event, {
+      building_id: building,
+      agent_session_id: session,
+      truck_count: crews.count(),
+    });
+  }
+
+  function advanceLamps(elapsedMs: number): boolean {
+    let expired = false;
+    for (const [session, remaining] of lamps) {
+      if (remaining > elapsedMs) lamps.set(session, remaining - elapsedMs);
+      else expired = lamps.delete(session);
+    }
+    return expired;
   }
 
   function advanceCranes(elapsedMs: number): void {
@@ -114,6 +142,7 @@ export function createBuildingAnimationController(
     targets.clear();
     settled.clear();
     cranes.clear();
+    lamps.clear();
     crews.reset();
     snapshotSeq = 0;
   }
@@ -147,21 +176,34 @@ export function createBuildingAnimationController(
     },
     agentIntent(id: string, session: string): void {
       if (!shapes.has(id)) return;
-      const crane = cranes.get(id) ?? { sessions: new Set<string>(), level: 0, lingerMs: 0 };
+      const crane = cranes.get(id) ?? {
+        sessions: new Set<string>(),
+        lastSession: session,
+        level: 0,
+        lingerMs: 0,
+      };
+      const joined = !crane.sessions.has(session);
       crane.sessions.add(session);
       cranes.set(id, crane);
+      lamps.delete(session);
       crews.dispatch(id, session);
+      if (joined) crewLog("crew.deployed", id, session);
     },
     agentEdited(id: string, session: string): void {
       release(id, session);
       crews.touch(session);
     },
-    /** Any other sign of life from a session. */
-    agentActive(session: string): void {
+    /** Test events name no building, so the lamp goes where the session is working. */
+    agentTesting(session: string): void {
       crews.touch(session);
+      const building = crews.destination(session);
+      if (building === null) return;
+      if (!lamps.has(session)) crewLog("test_lamp.lit", building, session);
+      lamps.set(session, LAMP_MS);
     },
     agentIdle(session: string): void {
       for (const id of cranes.keys()) release(id, session);
+      lamps.delete(session);
       crews.leave(session);
     },
     testResult(id: string, sequence: number, state: BuildingTestState): boolean {
@@ -183,6 +225,7 @@ export function createBuildingAnimationController(
       const growing = growths.size > 0;
       advanceCranes(elapsedMs);
       const trucksMoved = crews.advance(elapsedMs);
+      const lampsChanged = advanceLamps(elapsedMs);
       const completed = queue.advance(elapsedMs);
       for (const { buildingId, sequence, kind } of completed) {
         if (kind === "growth") {
@@ -193,7 +236,7 @@ export function createBuildingAnimationController(
           completeTest(buildingId, sequence, kind);
         }
       }
-      return cranesMoved || growing || trucksMoved || completed.length > 0;
+      return cranesMoved || growing || trucksMoved || lampsChanged || completed.length > 0;
     },
     overrides(): Record<string, BuildingTestState> {
       const out: Record<string, BuildingTestState> = Object.fromEntries(settled);
@@ -206,8 +249,18 @@ export function createBuildingAnimationController(
       return out;
     },
     construction(): Construction {
-      const out: Construction = { cranes: {}, growth: {}, trucks: crews.trucks() };
-      for (const [id, crane] of cranes) out.cranes[id] = crane.level;
+      const lit = [...lamps.keys()].flatMap((session) => crews.destination(session) ?? []);
+      const out: Construction = {
+        cranes: {},
+        sessions: {},
+        lamps: [...new Set(lit)],
+        growth: {},
+        trucks: crews.trucks(),
+      };
+      for (const [id, crane] of cranes) {
+        out.cranes[id] = crane.level;
+        out.sessions[id] = crane.sessions.size ? [...crane.sessions] : [crane.lastSession];
+      }
       for (const [id, [next]] of growths) {
         const head = queue.active(id);
         if (next) {
@@ -217,7 +270,7 @@ export function createBuildingAnimationController(
       return out;
     },
     hasWork(): boolean {
-      return craneMoving() || crews.hasWork() || queue.hasWork();
+      return craneMoving() || crews.hasWork() || lamps.size > 0 || queue.hasWork();
     },
     /** Same city, new socket: finish visible growth, drop what the server will not resend. */
     reconnect(): void {

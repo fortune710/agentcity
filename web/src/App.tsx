@@ -13,7 +13,7 @@ import {
   createBuildingAnimationController,
   type Construction,
 } from "./state/buildingAnimationController";
-import { logAnimQueue, logWorkTruck } from "./state/clientLogger";
+import { logAnimQueue, logCrew } from "./state/clientLogger";
 import { createWsStore, type WsEnvelope, type WsState } from "./state/wsStore";
 import { DemoMode } from "./ui/DemoMode";
 import { DiffDrawer } from "./ui/DiffDrawer";
@@ -38,7 +38,13 @@ function hudCityName(name: string | undefined): string {
   return name;
 }
 
-const NO_CONSTRUCTION: Construction = { cranes: {}, growth: {}, trucks: [] };
+const NO_CONSTRUCTION: Construction = {
+  cranes: {},
+  sessions: {},
+  lamps: [],
+  growth: {},
+  trucks: [],
+};
 
 interface AgentEventPayload {
   sessionId?: string;
@@ -51,7 +57,7 @@ function applyAgentEvent(animations: Animations, type: string, payload: AgentEve
   if (type === "agent.intent") animations.agentIntent(id, session);
   else if (type === "agent.edited") animations.agentEdited(id, session);
   else if (type === "agent.idle") animations.agentIdle(session);
-  else animations.agentActive(session);
+  else if (type === "agent.testing") animations.agentTesting(session);
 }
 
 function applyBuildingEvent(animations: Animations, event: WsEnvelope, state: WsState) {
@@ -95,7 +101,7 @@ function useCityConnection(renderer: RendererBackend | null) {
         void logAnimQueue(event, { ...fields, ...logContext() });
       },
       (event, fields) => {
-        void logWorkTruck(event, { ...fields, ...logContext() });
+        void logCrew(event, { ...fields, ...logContext() });
       },
     );
     let needsReconnect = false;
