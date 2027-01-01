@@ -66,6 +66,7 @@ export function createWsStore(options: {
   const SocketImpl = options.WebSocketImpl ?? WebSocket;
   const reconnectMs = options.reconnectMs ?? 500;
   const listeners = new Set<() => void>();
+  const eventListeners = new Set<(event: WsEnvelope) => void>();
   let socket: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let closedByUser = false;
@@ -88,6 +89,11 @@ export function createWsStore(options: {
       fn();
     });
   };
+  const notifyEvent = (event: WsEnvelope) => {
+    eventListeners.forEach((listener) => {
+      listener(event);
+    });
+  };
   const applyEvent = (env: WsEnvelope) => {
     if (env.type === "city.snapshot") {
       const snapshotSeq = env.snapshotSeq ?? env.seq ?? 0;
@@ -100,15 +106,19 @@ export function createWsStore(options: {
         districts?: SnapshotDistrict[];
         buildings?: SnapshotBuilding[];
       };
+      const cityId = payload.cityId ?? "";
+      const cityChanged = cityId !== state.cityId;
       setState({
         snapshotSeq,
         lastSeq: env.seq ?? snapshotSeq,
         cityName: payload.name ?? "",
-        cityId: payload.cityId ?? "",
+        cityId,
         grid: payload.grid ?? { unit: 1, roadWidth: 2 },
         districts: payload.districts ?? [],
         buildings: payload.buildings ?? [],
+        ...(cityChanged ? { tests: {}, diff: null } : {}),
       });
+      notifyEvent(env);
       return;
     }
     const seq = env.seq ?? 0;
@@ -133,6 +143,7 @@ export function createWsStore(options: {
             : b,
         ),
       });
+      notifyEvent(env);
       return;
     }
     if (env.type === "building.test") {
@@ -155,6 +166,7 @@ export function createWsStore(options: {
           },
         },
       });
+      notifyEvent(env);
       return;
     }
     if (env.type === "diff.response") {
@@ -168,9 +180,11 @@ export function createWsStore(options: {
           diff: p.diff,
         },
       });
+      notifyEvent(env);
       return;
     }
     setState({ lastSeq: seq });
+    notifyEvent(env);
   };
   const connect = () => {
     closedByUser = false;
@@ -215,6 +229,10 @@ export function createWsStore(options: {
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    subscribeEvents(listener: (event: WsEnvelope) => void) {
+      eventListeners.add(listener);
+      return () => eventListeners.delete(listener);
     },
   };
 }
