@@ -16,6 +16,12 @@ import (
 
 const launchdLabel = "com.agentcity.daemon"
 
+// bootout returns before the agent has exited, and launchd gives it 20 s.
+var (
+	launchdPoll        = 200 * time.Millisecond
+	launchdExitTimeout = 25 * time.Second
+)
+
 var launchdTemplate = template.Must(template.New("plist").Funcs(template.FuncMap{
 	"xml": escapeXML,
 }).Parse(`<?xml version="1.0" encoding="UTF-8"?>
@@ -111,14 +117,40 @@ func (l *launchd) Install(ctx context.Context, spec Spec) error {
 	if err := writeDefinition(l.plist(), data); err != nil {
 		return err
 	}
-	// Reload an older definition; both calls fail harmlessly on first install.
+	// Reload an older definition; bootout fails harmlessly on first install.
 	_, _ = l.run(ctx, "launchctl", "bootout", l.target())
-	_, _ = l.run(ctx, "launchctl", "enable", l.target())
+	if err := l.waitUnloaded(ctx); err != nil {
+		return err
+	}
+	l.enable(ctx)
 	return l.bootstrap(ctx)
 }
 
-// bootstrap loads the agent, which starts it. It retries because launchd
-// finishes a preceding bootout asynchronously.
+// enable undoes a disable, without which the agent cannot be loaded.
+func (l *launchd) enable(ctx context.Context) {
+	_, _ = l.run(ctx, "launchctl", "enable", l.target())
+}
+
+// waitUnloaded returns once launchd has forgotten the agent.
+func (l *launchd) waitUnloaded(ctx context.Context) error {
+	deadline := time.Now().Add(launchdExitTimeout)
+	for {
+		if _, ok := l.loaded(ctx); !ok {
+			return ctx.Err()
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("launch agent is still running after %s", launchdExitTimeout)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(launchdPoll):
+		}
+	}
+}
+
+// bootstrap loads the agent, which starts it. It retries because launchd can
+// still be busy just after a bootout.
 func (l *launchd) bootstrap(ctx context.Context) error {
 	var err error
 	for range 5 {
@@ -146,6 +178,7 @@ func (l *launchd) Start(ctx context.Context) error {
 		return err
 	}
 	if _, ok := l.loaded(ctx); !ok {
+		l.enable(ctx)
 		if err := l.bootstrap(ctx); err != nil {
 			return err
 		}
@@ -161,10 +194,12 @@ func (l *launchd) Stop(ctx context.Context) error {
 	if _, ok := l.loaded(ctx); !ok {
 		return nil
 	}
-	if _, err := l.run(ctx, "launchctl", "bootout", l.target()); err != nil {
+	_, err := l.run(ctx, "launchctl", "bootout", l.target())
+	// Error 36 only says that the agent is still on its way out.
+	if err != nil && !strings.Contains(err.Error(), "Operation now in progress") {
 		return fmt.Errorf("stop launch agent: %w", err)
 	}
-	return nil
+	return l.waitUnloaded(ctx)
 }
 
 func (l *launchd) Status(ctx context.Context) (Status, error) {
@@ -173,9 +208,26 @@ func (l *launchd) Status(ctx context.Context) (Status, error) {
 	if err != nil || !ok {
 		return status, err
 	}
-	status.State, status.Enabled = Stopped, true
+	status.State, status.Enabled = Stopped, !l.disabled(ctx)
 	if out, loaded := l.loaded(ctx); loaded && strings.Contains(out, "state = running") {
 		status.State = Running
 	}
 	return status, nil
+}
+
+// disabled reports whether the user switched the agent off, for instance in
+// System Settings, which leaves the plist in place.
+func (l *launchd) disabled(ctx context.Context) bool {
+	out, err := l.run(ctx, "launchctl", "print-disabled", l.domain())
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(out, "\n") {
+		name, value, found := strings.Cut(line, "=>")
+		if found && strings.Trim(strings.TrimSpace(name), `"`) == launchdLabel {
+			value = strings.TrimSpace(value)
+			return value == "disabled" || value == "true"
+		}
+	}
+	return false
 }
