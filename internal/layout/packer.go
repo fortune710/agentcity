@@ -1,10 +1,11 @@
 package layout
 
 import (
+	"maps"
 	"math"
 	"path"
 	"sort"
-	"strings"
+	"sync"
 
 	"go.uber.org/zap"
 
@@ -20,10 +21,13 @@ type FileSpec struct {
 	Footprint metrics.Footprint
 }
 
-// PackOptions configures spare-lot reserve.
+// PackOptions configures spare-lot reserve and move detection.
 type PackOptions struct {
 	SpareRatio float64
 	RoadWidth  float64
+	// Root is the project folder's absolute path. Pack remembers content hashes
+	// per Root to recognise moved files on the next call; empty remembers nothing.
+	Root string
 }
 
 // Pack places buildings deterministically, preserving existing IDs/positions.
@@ -168,7 +172,7 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 		_ = oldByPath
 	}
 
-	mem := takeMemory(prev)
+	mem := takeMemory(opts.Root)
 	claimed := map[string]bool{} // building IDs claimed
 	resultBuildings := []city.Building{}
 	districtFiles := map[string][]FileSpec{}
@@ -276,7 +280,7 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 	}
 
 	out.Buildings = resultBuildings
-	storeMemory(out, mem)
+	storeMemory(opts.Root, mem)
 	logging.L().Info("layout.built",
 		zap.String("event", "layout.built"),
 		zap.String("city_id", out.CityID),
@@ -354,31 +358,29 @@ func claimSpare(d *city.District, fp metrics.Footprint) city.Pos {
 	return city.Pos{X: lot.X, Z: lot.Z}
 }
 
-// memory is stored in a package map keyed by city pointer identity — for tests we use Name|CityID key.
-var memoryStore = map[string]map[string]string{}
+// Content hashes seen by the last Pack of each project folder, for move
+// detection. The key is the folder because cities can share a name and a cityId:
+// city.json is committed, so two checkouts of a repository share both.
+var (
+	memoryMu    sync.Mutex
+	memoryStore = map[string]map[string]string{}
+)
 
-func memoryKey(c *city.City) string {
-	if c == nil {
-		return ""
-	}
-	return c.Name + "|" + c.CityID
+// takeMemory returns a copy that the caller may change.
+func takeMemory(root string) map[string]string {
+	memoryMu.Lock()
+	defer memoryMu.Unlock()
+	mem := map[string]string{}
+	maps.Copy(mem, memoryStore[root])
+	return mem
 }
 
-func takeMemory(prev *city.City) map[string]string {
-	if prev == nil {
-		return map[string]string{}
+// storeMemory keeps mem for root. The caller must not change mem afterwards.
+func storeMemory(root string, mem map[string]string) {
+	if root == "" {
+		return
 	}
-	if m, ok := memoryStore[memoryKey(prev)]; ok {
-		cp := map[string]string{}
-		for k, v := range m {
-			cp[k] = v
-		}
-		return cp
-	}
-	return map[string]string{}
-}
-
-func storeMemory(c *city.City, mem map[string]string) {
-	memoryStore[memoryKey(c)] = mem
-	_ = strings.Builder{}
+	memoryMu.Lock()
+	defer memoryMu.Unlock()
+	memoryStore[root] = mem
 }

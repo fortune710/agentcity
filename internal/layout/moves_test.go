@@ -11,7 +11,8 @@ import (
 )
 
 func TestCrossFolderMove(t *testing.T) {
-	base, err := Pack(nil, sampleFiles(), PackOptions{SpareRatio: 0.3})
+	opts := PackOptions{SpareRatio: 0.3, Root: t.TempDir()}
+	base, err := Pack(nil, sampleFiles(), opts)
 	require.NoError(t, err)
 	var id string
 	for _, b := range base.Buildings {
@@ -24,7 +25,7 @@ func TestCrossFolderMove(t *testing.T) {
 		{Path: "internal/b.go", Hash: "h2", Footprint: metrics.Footprint{W: 2, D: 2}},
 		{Path: "cmd/main.go", Hash: "h3", Footprint: metrics.Footprint{W: 2, D: 2}},
 	}
-	next, err := Pack(base, files, PackOptions{SpareRatio: 0.3})
+	next, err := Pack(base, files, opts)
 	require.NoError(t, err)
 	var moved *city.Building
 	var empty *city.Building
@@ -46,7 +47,8 @@ func TestCrossFolderMove(t *testing.T) {
 }
 
 func TestSameFolderRename(t *testing.T) {
-	base, err := Pack(nil, sampleFiles(), PackOptions{SpareRatio: 0.3})
+	opts := PackOptions{SpareRatio: 0.3, Root: t.TempDir()}
+	base, err := Pack(nil, sampleFiles(), opts)
 	require.NoError(t, err)
 	var id string
 	var pos city.Pos
@@ -60,7 +62,7 @@ func TestSameFolderRename(t *testing.T) {
 		{Path: "internal/b.go", Hash: "h2", Footprint: metrics.Footprint{W: 2, D: 2}},
 		{Path: "cmd/main.go", Hash: "h3", Footprint: metrics.Footprint{W: 2, D: 2}},
 	}
-	next, err := Pack(base, files, PackOptions{SpareRatio: 0.3})
+	next, err := Pack(base, files, opts)
 	require.NoError(t, err)
 	for _, b := range next.Buildings {
 		if b.ID == id && b.LotStatus == "occupied" {
@@ -73,7 +75,8 @@ func TestSameFolderRename(t *testing.T) {
 }
 
 func TestPinnedBuildingMoveStays(t *testing.T) {
-	base, err := Pack(nil, sampleFiles(), PackOptions{SpareRatio: 0.3})
+	opts := PackOptions{SpareRatio: 0.3, Root: t.TempDir()}
+	base, err := Pack(nil, sampleFiles(), opts)
 	require.NoError(t, err)
 	var id string
 	var pos city.Pos
@@ -89,7 +92,7 @@ func TestPinnedBuildingMoveStays(t *testing.T) {
 		{Path: "internal/b.go", Hash: "h2", Footprint: metrics.Footprint{W: 2, D: 2}},
 		{Path: "cmd/main.go", Hash: "h3", Footprint: metrics.Footprint{W: 2, D: 2}},
 	}
-	next, err := Pack(base, files, PackOptions{SpareRatio: 0.3})
+	next, err := Pack(base, files, opts)
 	require.NoError(t, err)
 	for _, b := range next.Buildings {
 		if b.ID == id && b.LotStatus == "occupied" {

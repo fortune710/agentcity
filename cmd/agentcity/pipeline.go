@@ -61,7 +61,7 @@ func rebuildCity(root string, prev *city.City) (*city.City, []city.Finding, map[
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	packed, err := layout.Pack(prev, specs, layout.PackOptions{})
+	packed, err := layout.Pack(prev, specs, layout.PackOptions{Root: root})
 	if err != nil {
 		return nil, nil, nil, err
 	}
