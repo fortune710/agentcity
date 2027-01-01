@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 )
 
 const (
+	maxCityFileBytes    = 64 << 20
 	defaultMaxDepth     = 5
 	defaultDirsPerPause = 200
 	defaultPause        = 50 * time.Millisecond
@@ -83,6 +85,7 @@ func sleep(ctx context.Context, d time.Duration) error {
 }
 
 type scan struct {
+	log     *zap.Logger
 	opts    DiscoveryOptions
 	home    string
 	visited int
@@ -93,14 +96,19 @@ type scan struct {
 // batches of folders so that it stays in the background.
 func Discover(ctx context.Context, opts DiscoveryOptions) ([]Found, error) {
 	start := time.Now()
-	s := &scan{opts: opts.withDefaults()}
-	if s.opts.Home != "" {
-		home, err := canonicalPath(s.opts.Home)
+	if opts.Home == "" {
+		home, err := os.UserHomeDir()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("discover: resolve home dir: %w", err)
 		}
-		s.home = home
+		opts.Home = home
 	}
+	s := &scan{log: logging.FromContext(ctx), opts: opts.withDefaults()}
+	home, err := canonicalPath(s.opts.Home)
+	if err != nil {
+		return nil, err
+	}
+	s.home = home
 	for _, root := range s.opts.Roots {
 		resolved, err := canonicalPath(root)
 		if err != nil {
@@ -149,7 +157,7 @@ func (s *scan) skip(path, name string) bool {
 	if strings.HasPrefix(name, ".") || slices.Contains(heavyFolders, name) {
 		return true
 	}
-	return s.home != "" && samePath(filepath.Dir(path), s.home) &&
+	return samePath(filepath.Dir(path), s.home) &&
 		slices.ContainsFunc(s.opts.SkipPersonal, func(p string) bool { return strings.EqualFold(p, name) })
 }
 
@@ -161,14 +169,45 @@ func (s *scan) throttle(ctx context.Context) error {
 	return s.opts.Sleep(ctx, s.opts.Pause)
 }
 
+// readCityFile reads a city.json that a scanned folder offers. It refuses
+// pipes, devices and huge files, which could stall or exhaust the daemon.
+func readCityFile(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("stat city.json: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("city.json is not a regular file")
+	}
+	f, err := os.Open(path) // #nosec G304 -- a city.json under a scan root
+	if err != nil {
+		return nil, fmt.Errorf("open city.json: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxCityFileBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read city.json: %w", err)
+	}
+	if len(data) > maxCityFileBytes {
+		return nil, errors.New("city.json is too large")
+	}
+	return data, nil
+}
+
 // add records path when it holds a readable city.
 func (s *scan) add(path string) bool {
-	data, err := os.ReadFile(cityFile(path))
-	if err != nil {
+	data, err := readCityFile(cityFile(path))
+	if errors.Is(err, fs.ErrNotExist) {
 		return false
 	}
-	doc, err := city.ParseCityJSON(data)
+	var doc *city.City
+	if err == nil {
+		doc, err = city.ParseCityJSON(data)
+	}
 	if err != nil {
+		s.log.Warn("daemon.city_skipped",
+			zap.String("event", "daemon.city_skipped"),
+			zap.String("path", path), zap.Error(err))
 		return false
 	}
 	if !slices.ContainsFunc(s.found, func(f Found) bool { return samePath(f.Path, path) }) {

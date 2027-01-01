@@ -119,3 +119,40 @@ func TestDiscoverLogsSummary(t *testing.T) {
 	assert.EqualValues(t, 1, fields["cities_count"])
 	assert.Contains(t, fields, "duration_ms")
 }
+
+func TestDiscoverWithoutHomeUsesTheUsersHome(t *testing.T) {
+	home := resolvedTempDir(t)
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	city := newCityDir(t, filepath.Join(home, "code"), "api", "")
+	newCityDir(t, filepath.Join(home, "Documents"), "private", "")
+
+	found, err := Discover(context.Background(), DiscoveryOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{city}, foundPaths(found))
+	found, err = Discover(context.Background(), DiscoveryOptions{Roots: []string{home}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{city}, foundPaths(found), "personal folders are still skipped")
+}
+
+func TestDiscoverReportsCitiesItCannotRead(t *testing.T) {
+	home := resolvedTempDir(t)
+	broken := filepath.Join(home, "code", "broken")
+	require.NoError(t, os.MkdirAll(filepath.Join(broken, ".agentcity"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(broken, ".agentcity", "city.json"), []byte("<<<<<<< HEAD"), 0o600))
+	huge := filepath.Join(home, "code", "huge")
+	require.NoError(t, os.MkdirAll(filepath.Join(huge, ".agentcity"), 0o750))
+	f, err := os.Create(filepath.Join(huge, ".agentcity", "city.json"))
+	require.NoError(t, err)
+	require.NoError(t, f.Truncate(maxCityFileBytes+1))
+	require.NoError(t, f.Close())
+	core, logs := observer.New(zap.InfoLevel)
+
+	found, err := Discover(logging.IntoContext(context.Background(), zap.New(core)), DiscoveryOptions{Home: home})
+	require.NoError(t, err)
+	assert.Empty(t, found)
+	skipped := logs.FilterMessage("daemon.city_skipped").All()
+	require.Len(t, skipped, 2)
+	assert.Equal(t, broken, skipped[0].ContextMap()["path"])
+	assert.Contains(t, skipped[1].ContextMap()["error"], "too large")
+}
