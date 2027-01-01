@@ -86,6 +86,33 @@ func TestSupervisorFollowsAFolderThatIsRecreated(t *testing.T) {
 	assert.Eventually(t, func() bool { return len(buildingPaths(t, root)) == 2 }, eventually, tick)
 }
 
+// A clone takes a while, and the next rescan can be minutes away.
+func TestSupervisorFindsAFolderThatComesBackLater(t *testing.T) {
+	work := t.TempDir()
+	root := project(t, work, "later")
+	reg := Open(t.TempDir())
+	_, err := reg.Register(root, "", SourceInit)
+	require.NoError(t, err)
+	d := startDaemonRescanning(t, reg, t.TempDir(), time.Hour)
+	d.serves(t, "later")
+	require.Eventually(t, func() bool { return len(buildingPaths(t, root)) == 1 }, eventually, tick)
+
+	require.NoError(t, os.RemoveAll(root))
+	time.Sleep(maxSettle + time.Second)
+	// city.json arrives last, in a folder that the watcher does not look into.
+	require.NoError(t, os.MkdirAll(root, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n"), 0o600))
+	time.Sleep(500 * time.Millisecond)
+	newCityDir(t, work, "later", "")
+
+	assert.Eventually(t, func() bool {
+		c, err := citybuild.Load(root)
+		return err == nil && len(c.Buildings) == 1
+	}, eventually, tick)
+	warnings := d.logs.FilterMessage("daemon.watch_error").Len()
+	assert.Less(t, warnings, 5, "a missing folder is reported once, not at every try")
+}
+
 func TestABurstOfEditsSendsOnlyTheSnapshot(t *testing.T) {
 	var buildings []protocol.SnapshotBuilding
 	var changed []string

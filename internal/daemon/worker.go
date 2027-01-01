@@ -44,7 +44,8 @@ type worker struct {
 	done   chan struct{}
 	retry  chan struct{}
 
-	shown localserver.City // what the server was last given; empty until built
+	shown    localserver.City // what the server was last given; empty until built
+	reported string           // the last failure logged, so retries stay quiet
 }
 
 func (w *worker) halt() {
@@ -92,11 +93,19 @@ func (s *supervisor) run(ctx context.Context, w *worker) {
 func (s *supervisor) serve(ctx context.Context, w *worker, files *watcher.Watcher) bool {
 	s.publish(ctx, w, files, nil)
 	for {
+		// A city that could not be built may lack only a city.json, which is
+		// written in a folder that is not watched.
+		var again <-chan time.Time
+		if w.shown.ID == "" {
+			again = time.After(s.opts.Poll)
+		}
 		select {
 		case <-ctx.Done():
 			return false
 		case <-files.RootLost():
 			return true
+		case <-again:
+			s.publish(ctx, w, files, nil)
 		case <-w.retry:
 			if w.shown.ID == "" {
 				s.publish(ctx, w, files, nil)
@@ -125,11 +134,13 @@ func (s *supervisor) watch(ctx context.Context, w *worker) *watcher.Watcher {
 			}
 			_ = files.Close()
 		}
-		s.failed("watch city", w.city.Path, err)
+		s.failedCity(w, "watch city", err)
+		// Waiting for the next rescan could leave a new clone unwatched.
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-w.retry:
+		case <-time.After(s.opts.Poll):
 		}
 	}
 }
@@ -168,9 +179,10 @@ func (s *supervisor) publish(ctx context.Context, w *worker, files *watcher.Watc
 	defer func() { <-s.build }()
 	built, fileMetrics, err := s.buildCity(w.city)
 	if err != nil {
-		s.failed("build city", w.city.Path, err)
+		s.failedCity(w, "build city", err)
 		return
 	}
+	w.reported = ""
 	view := localserver.City{
 		ID: viewID(w.city.Path), Name: built.Name, Root: w.city.Path, CityID: built.CityID,
 		Snapshot: citybuild.Snapshot(built, fileMetrics), Moves: files,

@@ -50,12 +50,17 @@ func (d *daemonRun) stop(t *testing.T) {
 // startDaemon runs a supervisor over reg that discovers only under home.
 func startDaemon(t *testing.T, reg *Registry, home string) *daemonRun {
 	t.Helper()
+	return startDaemonRescanning(t, reg, home, 100*time.Millisecond)
+}
+
+func startDaemonRescanning(t *testing.T, reg *Registry, home string, rescan time.Duration) *daemonRun {
+	t.Helper()
 	core, logs := observer.New(zap.DebugLevel)
 	ctx, cancel := context.WithCancel(logging.IntoContext(context.Background(), zap.New(core)))
 	d := &daemonRun{reg: reg, logs: logs, cancel: cancel, done: make(chan error, 1)}
 	go func() {
 		d.done <- Run(ctx, SupervisorOptions{
-			Registry: reg, Port: 0, Poll: 50 * time.Millisecond, Rescan: 100 * time.Millisecond,
+			Registry: reg, Port: 0, Poll: 50 * time.Millisecond, Rescan: rescan,
 			Discovery: DiscoveryOptions{Home: home},
 		})
 	}()
