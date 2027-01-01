@@ -1,5 +1,5 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import {
   DoubleSide,
   Matrix4,
@@ -16,15 +16,14 @@ import {
   type ShaderMaterial,
 } from "three";
 import { resolveTestVisual } from "../testEffects";
+import type { Atmosphere } from "./atmosphere";
 import { createContactShadowMaterial, fillContactShadowMatrices } from "./contactShadows";
 import { captureSceneDrawCalls } from "./sceneDrawCalls";
 import {
   createParticlePool,
   testVisualParticleKinds,
-  weatherParticleKinds,
   type ParticleKind,
   type ParticlePool,
-  type WeatherKind,
 } from "./particlePools";
 import type { CitySceneModel, SceneBuilding } from "./sceneModel";
 import { cityShadowBounds, configureSunShadows, type ShadowLightLike } from "./shadows";
@@ -49,15 +48,16 @@ function asShadowLight(value: unknown): ShadowLightLike | null {
 }
 
 export function SunLight({
+  lightRef,
   model,
   reducedEffects,
   shadowMapSize,
 }: {
+  lightRef: RefObject<DirectionalLight | null>;
   model: CitySceneModel;
   reducedEffects: boolean;
   shadowMapSize: number;
 }) {
-  const lightRef = useRef<DirectionalLight>(null);
   const gl = useThree((s) => s.gl);
   useEffect(() => {
     const light = asShadowLight(lightRef.current);
@@ -69,8 +69,8 @@ export function SunLight({
       reducedEffects,
       shadowMapSize,
     );
-  }, [gl, model.buildings, reducedEffects, shadowMapSize]);
-  return <directionalLight ref={lightRef} position={[40, 80, 20]} intensity={1.15} castShadow />;
+  }, [gl, lightRef, model.buildings, reducedEffects, shadowMapSize]);
+  return <directionalLight ref={lightRef} position={[40, 80, 20]} castShadow />;
 }
 
 export function ContactShadows({ buildings }: { buildings: SceneBuilding[] }) {
@@ -125,9 +125,14 @@ export function ShaderWater({ model }: { model: CitySceneModel }) {
   );
 }
 
-function spawnWeather(pool: ParticlePool, kind: ParticleKind, bounds: CitySceneModel): void {
+function spawnWeather(
+  pool: ParticlePool,
+  kind: ParticleKind,
+  bounds: CitySceneModel,
+  target: number,
+): void {
   const city = cityShadowBounds(bounds.buildings);
-  while (pool.liveCount < pool.cap) {
+  while (pool.liveCount < target) {
     const x = city.minX + Math.random() * Math.max(city.maxX - city.minX, 8);
     const z = city.minZ + Math.random() * Math.max(city.maxZ - city.minZ, 8);
     const y = kind === "rain" ? 18 + Math.random() * 10 : 14 + Math.random() * 8;
@@ -186,23 +191,23 @@ function particleColor(kind: ParticleKind): string {
 
 export function WeatherParticles({
   model,
-  weather,
+  look,
   reducedEffects,
 }: {
   model: CitySceneModel;
-  weather: WeatherKind;
+  look: RefObject<Atmosphere>;
   reducedEffects: boolean;
 }) {
-  const kinds = weatherParticleKinds(weather);
   return (
     <group>
-      {kinds.map((kind) => (
+      {(["rain", "snow"] as const).map((kind) => (
         <PoolBillboards
           key={kind}
           kind={kind}
           reducedEffects={reducedEffects}
           model={model}
           mode="weather"
+          look={look}
         />
       ))}
     </group>
@@ -247,23 +252,27 @@ function PoolBillboards({
   model,
   mode,
   building,
+  look,
 }: {
   kind: ParticleKind;
   reducedEffects: boolean;
   model: CitySceneModel;
   mode: "weather" | "building";
   building?: SceneBuilding;
+  look?: RefObject<Atmosphere>;
 }) {
   const meshRef = useRef<InstancedMesh>(null);
   const camera = useThree((s) => s.camera);
   const pool = useMemo(() => createParticlePool(kind, reducedEffects), [kind, reducedEffects]);
   useFrame((_, dt) => {
-    if (mode === "weather") spawnWeather(pool, kind, model);
+    const amount = kind === "rain" || kind === "snow" ? (look?.current[kind] ?? 0) : 0;
+    if (mode === "weather") spawnWeather(pool, kind, model, Math.round(pool.cap * amount));
     else if (building) spawnBuilding(pool, kind, building);
     pool.step(dt);
     const mesh = meshRef.current;
     if (!mesh || typeof mesh.setMatrixAt !== "function") return;
     writePoolMatrices(mesh, pool, camera);
+    mesh.visible = mesh.count > 0;
   });
   return (
     <instancedMesh ref={meshRef} args={[undefined, undefined, pool.cap]} frustumCulled={false}>
@@ -274,6 +283,7 @@ function PoolBillboards({
         opacity={kind === "smoke" ? 0.45 : 0.85}
         depthWrite={false}
         side={DoubleSide}
+        fog={mode === "weather"}
       />
     </instancedMesh>
   );

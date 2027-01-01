@@ -82,11 +82,11 @@ export function Rigs({
   return (
     <group>
       <instancedMesh ref={rigs} args={[geometry, undefined, MAX_BOXES]} castShadow>
-        <meshBasicMaterial vertexColors toneMapped={false} />
+        <meshBasicMaterial vertexColors toneMapped={false} fog={false} />
       </instancedMesh>
       <instancedMesh ref={bulbs} args={[undefined, undefined, MAX_LAMPS]}>
         <boxGeometry args={[1, 1, 1]} />
-        <meshBasicMaterial toneMapped={false} />
+        <meshBasicMaterial toneMapped={false} fog={false} />
       </instancedMesh>
     </group>
   );

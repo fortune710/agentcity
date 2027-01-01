@@ -1,4 +1,5 @@
 import { Color, GLSL3, ShaderMaterial, Vector3 } from "three";
+import { atmosphereUniforms, FOG_FRAGMENT, FOG_VERTEX } from "./atmosphereUniforms";
 
 export const FACADE_UNIFORMS = ["uSunDirection", "uAmbient"] as const;
 export const FACADE_INSTANCE_ATTRIBUTES = [
@@ -19,6 +20,7 @@ out float vFloors;
 out float vRhythm;
 out vec3 vNormal;
 out vec3 vWorldPos;
+${FOG_VERTEX.declare}
 void main() {
   vTint = instanceTint;
   vAccent = instanceAccent;
@@ -28,6 +30,7 @@ void main() {
   vWorldPos = world.xyz;
   vNormal = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
   gl_Position = projectionMatrix * viewMatrix * world;
+  ${FOG_VERTEX.apply}
 }
 `;
 
@@ -41,6 +44,7 @@ in vec3 vNormal;
 in vec3 vWorldPos;
 uniform vec3 uSunDirection;
 uniform float uAmbient;
+${FOG_FRAGMENT.declare}
 out highp vec4 fragColor;
 void main() {
   float floors = max(vFloors, 1.0);
@@ -61,7 +65,7 @@ void main() {
   float crevice = pow(wallness, 2.0) * 0.22 + corner * 0.2;
   float crease = crevice;
   vec3 lit = albedo * (uAmbient + ndotl * 0.85) * (1.0 - crease);
-  fragColor = vec4(lit, 1.0);
+  fragColor = vec4(${FOG_FRAGMENT.apply("lit * uTint")}, 1.0);
 }
 `;
 
@@ -91,7 +95,9 @@ export function createFacadeMaterial(): ShaderMaterial {
     uniforms: {
       uSunDirection: { value: new Vector3(0.45, 0.85, 0.25).normalize() },
       uAmbient: { value: 0.42 },
+      ...atmosphereUniforms(),
     },
+    fog: true,
     vertexShader: stripVersion(FACADE_VERTEX_SHADER),
     fragmentShader: stripVersion(FACADE_FRAGMENT_SHADER),
   });

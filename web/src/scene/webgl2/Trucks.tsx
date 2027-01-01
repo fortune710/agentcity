@@ -63,11 +63,11 @@ export function Trucks({
   return (
     <group>
       <instancedMesh ref={bodies} args={[geometry, undefined, MAX_TRUCKS]} castShadow>
-        <meshBasicMaterial vertexColors toneMapped={false} />
+        <meshBasicMaterial vertexColors toneMapped={false} fog={false} />
       </instancedMesh>
       <instancedMesh ref={beacons} args={[undefined, undefined, MAX_TRUCKS]}>
         <boxGeometry args={[0.24, 0.18, 0.42]} />
-        <meshBasicMaterial toneMapped={false} />
+        <meshBasicMaterial toneMapped={false} fog={false} />
       </instancedMesh>
       {overflowBadges(model, trucks).map((badge) => (
         <Badge key={badge.buildingId} {...badge} />

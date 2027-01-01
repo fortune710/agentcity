@@ -1,4 +1,5 @@
 import { GLSL3, Matrix4, Quaternion, ShaderMaterial, Vector3, type InstancedMesh } from "three";
+import { SHARED_SHADE } from "./atmosphereUniforms";
 
 export const CONTACT_SHADOW_VERTEX = `#version 300 es
 out vec2 vUv;
@@ -16,12 +17,13 @@ export const CONTACT_SHADOW_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 vUv;
 uniform float uOpacity;
+uniform float uShade;
 out highp vec4 fragColor;
 void main() {
   vec2 p = vUv * 2.0 - 1.0;
   float r = dot(p, p);
   float falloff = smoothstep(1.0, 0.15, r);
-  fragColor = vec4(0.02, 0.03, 0.04, falloff * uOpacity);
+  fragColor = vec4(0.02, 0.03, 0.04, falloff * uOpacity * uShade);
 }
 `;
 
@@ -70,6 +72,7 @@ export function createContactShadowMaterial(opacity = 0.45): ShaderMaterial {
     glslVersion: GLSL3,
     uniforms: {
       uOpacity: { value: opacity },
+      uShade: SHARED_SHADE,
     },
     vertexShader: stripVersion(CONTACT_SHADOW_VERTEX),
     fragmentShader: stripVersion(CONTACT_SHADOW_FRAGMENT),

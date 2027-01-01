@@ -1,5 +1,6 @@
 import { logger } from "../lib/logger";
 import type { CrewEvent } from "./crewController";
+import type { TimeOfDay, WeatherKind } from "./weather";
 
 export interface SceneInitializedFields {
   renderer: "webgpu" | "webgl2";
@@ -238,5 +239,25 @@ export interface CrewFields {
 export async function logCrew(event: CrewEvent, fields: CrewFields): Promise<void> {
   const payload = { event, browser: browserId(), session_id: getSessionId(), ...fields };
   logger.info(event, payload);
+  await postClientLog(payload);
+}
+
+export interface WeatherFields {
+  renderer: "webgpu" | "webgl2";
+  city_id: string;
+  weather: WeatherKind;
+  time_of_day: TimeOfDay;
+  mode: "random" | "pinned";
+  next_change_ms: number | null;
+}
+
+export async function logWeather(fields: WeatherFields): Promise<void> {
+  const payload = {
+    event: "weather.changed",
+    browser: browserId(),
+    session_id: getSessionId(),
+    ...fields,
+  };
+  logger.info("weather.changed", payload);
   await postClientLog(payload);
 }

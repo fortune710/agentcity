@@ -104,6 +104,34 @@ describe("clientLogger", () => {
     expect(body.message).toBe("compile failed");
   });
 
+  it("posts weather.changed with the state, mode and next rotation", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 202 });
+    vi.stubGlobal("fetch", fetchMock);
+    const { logWeather } = await import("./clientLogger");
+
+    await logWeather({
+      renderer: "webgl2",
+      city_id: "cty_demo",
+      weather: "fog",
+      time_of_day: "night",
+      mode: "random",
+      next_change_ms: 600_000,
+    });
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    const body = JSON.parse(typeof init.body === "string" ? init.body : "") as Record<
+      string,
+      unknown
+    >;
+    expect(body).toMatchObject({
+      event: "weather.changed",
+      weather: "fog",
+      time_of_day: "night",
+      mode: "random",
+      next_change_ms: 600_000,
+    });
+  });
+
   it("swallows fetch failures without throwing", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     await expect(

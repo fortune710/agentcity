@@ -1,7 +1,7 @@
+import { WEATHERS, type WeatherKind } from "../../state/weather";
 import type { TestVisual } from "../testEffects";
 
 export type ParticleKind = "flame" | "smoke" | "steam" | "rain" | "snow";
-export type WeatherKind = "clear" | "cloudy" | "rain" | "fog" | "snow" | "storm";
 
 export const PARTICLE_CAPS: Record<ParticleKind, number> = {
   flame: 64,
@@ -51,8 +51,6 @@ export interface ParticlePool {
   spawn: (opts: ParticleSpawn) => boolean;
   step: (dt: number) => void;
 }
-
-const WEATHERS: WeatherKind[] = ["clear", "cloudy", "rain", "fog", "snow", "storm"];
 
 export function particleCap(kind: ParticleKind, reducedEffects: boolean): number {
   return reducedEffects ? REDUCED_PARTICLE_CAPS[kind] : PARTICLE_CAPS[kind];
@@ -151,12 +149,6 @@ function defaultSize(kind: ParticleKind): number {
   }
 }
 
-export function weatherParticleKinds(weather: string): ParticleKind[] {
-  if (weather === "rain" || weather === "storm") return ["rain"];
-  if (weather === "snow") return ["snow"];
-  return [];
-}
-
 export function testVisualParticleKinds(visual: TestVisual): ParticleKind[] {
   switch (visual) {
     case "fire":
@@ -173,14 +165,13 @@ export function testVisualParticleKinds(visual: TestVisual): ParticleKind[] {
 }
 
 export function isWeatherKind(value: string | null): value is WeatherKind {
-  return value !== null && (WEATHERS as string[]).includes(value);
+  return WEATHERS.some((weather) => weather === value);
 }
 
-/** Query override for deterministic screenshots; default rain so weather is visible. */
-export function weatherFromQuery(search: string): WeatherKind {
+/** `?weather=` pins a state, for deterministic screenshots. */
+export function weatherFromQuery(search: string): WeatherKind | null {
   const raw = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("weather");
-  if (isWeatherKind(raw)) return raw;
-  return "rain";
+  return isWeatherKind(raw) ? raw : null;
 }
 
 export function reducedEffectsFromQuery(search: string): boolean {
