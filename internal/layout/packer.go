@@ -186,18 +186,50 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 	}
 	sort.Strings(dirs)
 
-	districtIndex := 0
+	prevDistricts := map[string]city.District{}
+	if prev != nil {
+		for _, d := range prev.Districts {
+			prevDistricts[d.Path] = d
+		}
+	}
+	// New districts are sized first, so the whole set can be packed together.
+	plans := map[string]city.District{}
+	var sizes []city.Bounds
+	for _, dir := range dirs {
+		if _, ok := prevDistricts[dir]; ok {
+			continue
+		}
+		dfiles := districtFiles[dir]
+		sort.Slice(dfiles, func(i, j int) bool { return dfiles[i].Path < dfiles[j].Path })
+		bounds, lots := planDistrict(dfiles, opts.SpareRatio, opts.RoadWidth)
+		plans[dir] = city.District{ID: city.NewDistrictID(dir), Path: dir, Bounds: bounds, SpareLots: lots}
+		sizes = append(sizes, bounds)
+	}
+	rows := districtShelf(prev, sizes, math.Max(2.5, opts.RoadWidth+1))
+	ground := &occupancy{buildings: buildingRects(prev), districts: map[string]city.Bounds{}}
+	for _, dir := range deepestFirst(plans) {
+		d := plans[dir]
+		d.Bounds.X, d.Bounds.Z = rows.place(d.Bounds.W, d.Bounds.D)
+		for i := range d.SpareLots {
+			d.SpareLots[i].X += d.Bounds.X
+			d.SpareLots[i].Z += d.Bounds.Z
+		}
+		plans[dir] = d
+		ground.districts[dir] = d.Bounds
+	}
+	for dir, d := range prevDistricts {
+		ground.districts[dir] = d.Bounds
+	}
+
 	for _, dir := range dirs {
 		dfiles := districtFiles[dir]
 		sort.Slice(dfiles, func(i, j int) bool { return dfiles[i].Path < dfiles[j].Path })
-		distID := city.NewDistrictID(dir)
-		// Size blocks to the building count so sparse folders don't leave huge empty lots.
-		bounds := denseDistrictBounds(districtIndex, len(dfiles), opts.RoadWidth)
-		districtIndex++
-
-		spares := ensureSpares(bounds, opts.SpareRatio, len(dfiles))
-		dist := city.District{ID: distID, Path: dir, Bounds: bounds, SpareLots: spares}
-		out.Districts = append(out.Districts, dist)
+		// A district already in city.json keeps its place.
+		dist, ok := prevDistricts[dir]
+		if !ok {
+			dist = plans[dir]
+		}
+		distID := dist.ID
 
 		for _, f := range dfiles {
 			var b city.Building
@@ -226,7 +258,7 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 					p := f.Path
 					b.Path = &p
 					b.DistrictID = distID
-					b.Pos = claimSpare(&dist, f.Footprint)
+					b.Pos = ground.claim(&dist, f.Footprint)
 					b.LotStatus = "occupied"
 					b.Footprint = city.Footprint{W: f.Footprint.W, D: f.Footprint.D}
 				}
@@ -239,7 +271,7 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 					ID:         city.NewBuildingID(f.Path + "|" + f.Hash),
 					Path:       &p,
 					DistrictID: distID,
-					Pos:        claimSpare(&dist, f.Footprint),
+					Pos:        ground.claim(&dist, f.Footprint),
 					Footprint:  city.Footprint{W: f.Footprint.W, D: f.Footprint.D},
 					LotStatus:  "occupied",
 				}
@@ -248,13 +280,9 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 			}
 			claimed[b.ID] = true
 			resultBuildings = append(resultBuildings, b)
-			// update district spares in out
-			for i := range out.Districts {
-				if out.Districts[i].ID == dist.ID {
-					out.Districts[i] = dist
-				}
-			}
 		}
+		dist.SpareLots = append([]city.Bounds(nil), dist.SpareLots...)
+		out.Districts = append(out.Districts, dist)
 	}
 
 	// Mark deleted (unclaimed previous occupied) as empty
@@ -303,55 +331,6 @@ func findByHash(mem map[string]string, prev *city.City, hash string) (string, *c
 		}
 	}
 	return "", nil
-}
-
-// denseDistrictBounds sizes a district so its footprint tracks building count
-// instead of a fixed 24×20 empty block.
-func denseDistrictBounds(index, buildingCount int, roadWidth float64) city.Bounds {
-	if buildingCount < 1 {
-		buildingCount = 1
-	}
-	cols := int(math.Ceil(math.Sqrt(float64(buildingCount))))
-	if cols < 2 {
-		cols = 2
-	}
-	rows := int(math.Ceil(float64(buildingCount) / float64(cols)))
-	if rows < 1 {
-		rows = 1
-	}
-	cell := 3.0
-	pad := math.Max(1.5, roadWidth)
-	w := float64(cols)*cell + pad*2
-	d := float64(rows)*cell + pad*2
-	gap := w + math.Max(2.5, roadWidth+1)
-	return city.Bounds{X: float64(index) * gap, Z: 0, W: w, D: d}
-}
-
-func ensureSpares(bounds city.Bounds, ratio float64, n int) []city.Bounds {
-	spareN := int(float64(n)*ratio) + 2
-	out := make([]city.Bounds, 0, spareN)
-	x := bounds.X + 1.5
-	z := bounds.Z + 1.5
-	for i := 0; i < spareN; i++ {
-		out = append(out, city.Bounds{X: x, Z: z, W: 2, D: 2})
-		x += 2.6
-		if x > bounds.X+bounds.W-2 {
-			x = bounds.X + 1.5
-			z += 2.6
-		}
-	}
-	return out
-}
-
-func claimSpare(d *city.District, fp metrics.Footprint) city.Pos {
-	if len(d.SpareLots) == 0 {
-		// expand outward
-		d.Bounds.W += 6
-		d.SpareLots = append(d.SpareLots, city.Bounds{X: d.Bounds.X + d.Bounds.W - 4, Z: d.Bounds.Z + 2, W: float64(fp.W), D: float64(fp.D)})
-	}
-	lot := d.SpareLots[0]
-	d.SpareLots = d.SpareLots[1:]
-	return city.Pos{X: lot.X, Z: lot.Z}
 }
 
 // memory is stored in a package map keyed by city pointer identity — for tests we use Name|CityID key.

@@ -31,10 +31,16 @@ func TestPackDeterministic(t *testing.T) {
 }
 
 func TestDenseDistrictBoundsHugBuildings(t *testing.T) {
-	sparse := denseDistrictBounds(0, 2, 2)
+	file := FileSpec{Footprint: metrics.Footprint{W: 2, D: 2}}
+	sparse, _ := planDistrict([]FileSpec{file, file}, 0.25, 2)
 	assert.Less(t, sparse.W*sparse.D, 24.0*20.0*0.6, "2-building district must be far smaller than legacy 24x20")
-	crowded := denseDistrictBounds(1, 16, 1.4)
+	crowdedFiles := make([]FileSpec, 16)
+	for i := range crowdedFiles {
+		crowdedFiles[i] = file
+	}
+	crowded, lots := planDistrict(crowdedFiles, 0.25, 1.4)
 	assert.Greater(t, crowded.W*crowded.D, sparse.W*sparse.D)
+	assert.Len(t, lots, 16+6, "a lot for every file plus the spares")
 	cityA, err := Pack(nil, sampleFiles(), PackOptions{SpareRatio: 0.2, RoadWidth: 1.4})
 	require.NoError(t, err)
 	for _, d := range cityA.Districts {
