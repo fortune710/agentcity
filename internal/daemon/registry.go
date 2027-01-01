@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+
+	"github.com/fortune710/agentcity/internal/pathutil"
 )
 
 // Source records how a city entered the registry.
@@ -327,18 +329,7 @@ func canonicalPath(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve %s: %w", path, err)
 	}
-	return resolveExisting(abs), nil
-}
-
-func resolveExisting(abs string) string {
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-		return resolved
-	}
-	parent := filepath.Dir(abs)
-	if parent == abs {
-		return abs
-	}
-	return filepath.Join(resolveExisting(parent), filepath.Base(abs))
+	return pathutil.Resolve(abs), nil
 }
 
 // foldCase is set where the default filesystem ignores letter case.

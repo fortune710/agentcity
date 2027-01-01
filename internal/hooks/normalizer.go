@@ -13,6 +13,7 @@ import (
 
 	"github.com/fortune710/agentcity/internal/city"
 	"github.com/fortune710/agentcity/internal/logging"
+	"github.com/fortune710/agentcity/internal/pathutil"
 )
 
 var testRunnerPattern = regexp.MustCompile(`(?i)(^|[;&|]\s*|\s)(vitest|jest|pytest|go\s+test)\b`)
@@ -111,23 +112,33 @@ func (n *Normalizer) SetRoot(root string) {
 	n.root = root
 }
 
+// Decode returns a payload's hints without resolving them, so that a caller can
+// first pick the city they belong to.
+func (n *Normalizer) Decode(agent string, raw json.RawMessage) ([]RawHint, error) {
+	n.mu.RLock()
+	adapter, ok := n.adapters[strings.ToLower(strings.TrimSpace(agent))]
+	n.mu.RUnlock()
+	if !ok {
+		return nil, ErrUnknownAgent
+	}
+	hints, err := adapter.Decode(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrMalformedPayload, err)
+	}
+	return hints, nil
+}
+
 // Normalize decodes and resolves a payload for the named agent.
 func (n *Normalizer) Normalize(agent string, raw json.RawMessage) ([]NormalizedEvent, []MoveHint, error) {
 	start := time.Now()
 	agent = strings.ToLower(strings.TrimSpace(agent))
-	n.mu.RLock()
-	adapter, ok := n.adapters[agent]
-	root := n.root
-	cityID := n.cityID
-	index := n.index
-	n.mu.RUnlock()
-	if !ok {
-		return nil, nil, ErrUnknownAgent
-	}
-	hints, err := adapter.Decode(raw)
+	hints, err := n.Decode(agent, raw)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %w", ErrMalformedPayload, err)
+		return nil, nil, err
 	}
+	n.mu.RLock()
+	root, cityID, index := n.root, n.cityID, n.index
+	n.mu.RUnlock()
 
 	out := make([]NormalizedEvent, 0, len(hints))
 	moves := make([]MoveHint, 0)
@@ -288,15 +299,11 @@ func sanitizePath(root, cwd, file string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	rel, err := filepath.Rel(rootAbs, abs)
-	if err != nil {
-		return "", false
+	if rel, ok := pathutil.Within(rootAbs, abs); ok {
+		return rel, true
 	}
-	rel = filepath.ToSlash(rel)
-	if rel == ".." || strings.HasPrefix(rel, "../") {
-		return "", false
-	}
-	return rel, true
+	// The agent may reach the city through a symlink.
+	return pathutil.Within(pathutil.Resolve(rootAbs), pathutil.Resolve(abs))
 }
 
 func resolveBuildingID(index BuildingIndex, rel string) string {
