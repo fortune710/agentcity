@@ -83,3 +83,23 @@ func TestKeepAliveReportsAProgramThatCannotStart(t *testing.T) {
 	err := KeepAlive(context.Background(), func() *exec.Cmd { return exec.Command(missing) }, time.Millisecond)
 	require.Error(t, err)
 }
+
+// An upgrade can leave the executable locked or missing for a moment.
+func TestKeepAliveKeepsTryingWhenARestartCannotStart(t *testing.T) {
+	runs := filepath.Join(t.TempDir(), "runs")
+	missing := filepath.Join(t.TempDir(), "missing")
+	calls := 0
+	program := func() *exec.Cmd {
+		calls++
+		if calls == 2 || calls == 3 {
+			return exec.Command(missing)
+		}
+		return child("crash", runs)()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	require.NoError(t, KeepAlive(ctx, program, time.Millisecond))
+	assert.Equal(t, 3, countRuns(runs))
+	assert.Equal(t, 5, calls)
+}
