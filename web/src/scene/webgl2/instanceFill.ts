@@ -2,7 +2,7 @@ import { Color, Matrix4, Quaternion, Vector3, type InstancedMesh } from "three";
 import type { BuildingPartInstance } from "../buildingParts";
 import type { RoadGraph } from "../roadGraph";
 import type { CitySceneModel, SceneBuilding, SceneLot } from "./sceneModel";
-import { aabbVisible, estimateDrawCalls, type Aabb } from "./perfBudget";
+import { aabbVisible, estimateDrawCalls, type Aabb, type CityExtent } from "./perfBudget";
 
 const dummy = new Matrix4();
 const scratchPos = new Vector3();
@@ -222,7 +222,7 @@ export function shouldSkipBuildingMatrixFill(state: {
   return state.keepAll && state.alreadyFilled && state.buildingsUnchanged && state.cameraUnchanged;
 }
 
-export function cityExtent(model: CitySceneModel): { cx: number; cz: number; span: number } {
+export function cityExtent(model: CitySceneModel): CityExtent {
   if (!model.districts.length) return { cx: 24, cz: 8, span: 80 };
   let minX = Infinity;
   let minZ = Infinity;
@@ -234,6 +234,9 @@ export function cityExtent(model: CitySceneModel): { cx: number; cz: number; spa
     maxX = Math.max(maxX, d.x + d.w);
     maxZ = Math.max(maxZ, d.z + d.d);
   }
-  const span = Math.max(maxX - minX, maxZ - minZ, 16);
-  return { cx: (minX + maxX) / 2, cz: (minZ + maxZ) / 2, span };
+  const width = maxX - minX;
+  const depth = maxZ - minZ;
+  const span = Math.max(width, depth, 16);
+  const height = model.buildings.reduce((max, b) => Math.max(max, b.height), 0);
+  return { cx: (minX + maxX) / 2, cz: (minZ + maxZ) / 2, span, width, depth, height };
 }

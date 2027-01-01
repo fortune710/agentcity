@@ -48,6 +48,34 @@ describe("denseLayout", () => {
     expect(moved[0]?.x).toBeCloseTo(src.x - prev.x + next.x);
   });
 
+  it("does not let one very wide district set the size of every grid cell", () => {
+    const ids = Array.from({ length: 124 }, (_, i) => `dst_${String(i).padStart(3, "0")}`);
+    const districts = ids.map((id, i) => ({ id, x: i * 13, z: 0, w: 10, d: 7 }));
+    // The first folder is a 600-unit strip, as long-row city.json files can hold.
+    const buildings = districts.flatMap((d, i) => [
+      { districtId: d.id, x: d.x + 1.5, z: 1.5, w: 2, d: 2 },
+      { districtId: d.id, x: d.x + (i === 0 ? 600 : 4.1), z: 1.5, w: 2, d: 2 },
+    ]);
+    const dense = densifyDistrictBounds(districts, buildings);
+    const width = Math.max(...dense.map((d) => d.x + d.w));
+    const depth = Math.max(...dense.map((d) => d.z + d.d));
+    expect(width).toBeLessThan(650);
+    expect(depth).toBeLessThan(200);
+  });
+
+  it("keeps same-sized districts on a square grid", () => {
+    const districts = Array.from({ length: 9 }, (_, i) => ({
+      id: `dst_${String(i)}`,
+      x: i * 13,
+      z: 0,
+      w: 10,
+      d: 7,
+    }));
+    const dense = densifyDistrictBounds(districts, []);
+    expect(new Set(dense.map((d) => d.x)).size).toBe(3);
+    expect(new Set(dense.map((d) => d.z)).size).toBe(3);
+  });
+
   it("emits four sidewalk segments per district", () => {
     const sidewalks = sidewalksForDistricts([{ id: "dst_a", x: 0, z: 0, w: 10, d: 8 }]);
     expect(sidewalks).toHaveLength(4);

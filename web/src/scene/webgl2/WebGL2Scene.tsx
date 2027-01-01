@@ -199,7 +199,7 @@ export function WebGL2Scene({
         position: framing.position,
         zoom: framing.zoom,
         near: 0.1,
-        far: 4000,
+        far: framing.far,
       }}
       gl={{ antialias: settings.antialias, powerPreference: "high-performance" }}
       shadows={settings.shadows}
@@ -218,7 +218,7 @@ export function WebGL2Scene({
         };
       }}
     >
-      <CameraRig framing={framing} />
+      <CameraRig extent={extent} buildingCount={model.buildings.length} />
       <AtmosphereRig
         weather={weather}
         timeOfDay={timeOfDay}
@@ -247,16 +247,19 @@ export function WebGL2Scene({
   );
 }
 
-function CameraRig({ framing }: { framing: ReturnType<typeof cameraFraming> }) {
+function CameraRig({ extent, buildingCount }: { extent: CityExtent; buildingCount: number }) {
   const camera = useThree((s) => s.camera);
+  const size = useThree((s) => s.size);
   useLayoutEffect(() => {
+    const framing = cameraFraming(extent, buildingCount, size);
+    camera.far = framing.far;
     camera.position.set(framing.position[0], framing.position[1], framing.position[2]);
     if ("isOrthographicCamera" in camera && camera.isOrthographicCamera) {
       (camera as OrthographicCamera).zoom = framing.zoom;
     }
     camera.lookAt(framing.lookAt[0], framing.lookAt[1], framing.lookAt[2]);
     camera.updateProjectionMatrix();
-  }, [camera, framing]);
+  }, [camera, extent, buildingCount, size]);
   return null;
 }
 
@@ -408,7 +411,8 @@ function GroundPlane({ extent }: { extent: CityExtent }) {
       material.dispose();
     };
   }, [material]);
-  const size = Math.max(160, extent.span * 2.2);
+  // Wide enough to reach the screen corners when the whole city is framed.
+  const size = Math.max(160, extent.span * 4);
   return (
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow position={[extent.cx, -0.06, extent.cz]}>

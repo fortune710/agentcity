@@ -147,6 +147,15 @@ export interface CityExtent {
   cx: number;
   cz: number;
   span: number;
+  /** Size along X and Z, and the tallest building. Default to a flat square of `span`. */
+  width?: number;
+  depth?: number;
+  height?: number;
+}
+
+export interface Viewport {
+  width: number;
+  height: number;
 }
 
 export interface CameraFraming {
@@ -154,20 +163,47 @@ export interface CameraFraming {
   lookAt: [number, number, number];
   zoom: number;
   camDist: number;
+  far: number;
 }
 
-export function cameraFraming(extent: CityExtent, buildingCount: number): CameraFraming {
+/** The closest-in zoom a large city gets before it no longer fits the screen. */
+const CLOSE_UP_MIN_ZOOM = 16;
+
+/** Zoom at which the whole city, seen at 45° and from above, lands on screen. */
+function fitZoom(extent: CityExtent, viewport: Viewport, camDist: number): number {
+  const width = extent.width ?? extent.span;
+  const depth = extent.depth ?? extent.span;
+  const elevation = Math.atan2(1.15 * camDist - 0.5, Math.hypot(0.55, 0.55) * camDist);
+  // The ground rectangle shows as a diamond this wide.
+  const across = (width + depth) * Math.SQRT1_2;
+  const upright = across * Math.sin(elevation) + 2 * (extent.height ?? 0) * Math.cos(elevation);
+  // Leave a margin for the roads and shoreline around the districts.
+  return 0.9 * Math.min(viewport.width / across, viewport.height / upright);
+}
+
+export function cameraFraming(
+  extent: CityExtent,
+  buildingCount: number,
+  viewport?: Viewport,
+): CameraFraming {
   // Steep three-quarter aerial so the ground fills the frame (shallow angles
   // leave a huge clear-color "sky" band under the ground horizon).
   const span = Math.max(extent.span, 12);
-  const camDist = Math.max(18, Math.min(40, span * 0.55 + 8));
   const zoomBase = buildingCount > 80 ? 700 : 900;
-  const zoom = Math.max(16, Math.min(48, zoomBase / span));
+  const closeUp = Math.max(CLOSE_UP_MIN_ZOOM, Math.min(48, zoomBase / span));
+  // Past the close-up range the city would be cropped, so frame its bounds.
+  const tooLarge = zoomBase / span < CLOSE_UP_MIN_ZOOM;
+  // Distance does not change an orthographic picture. A city framed whole needs
+  // the camera well back, or the ground at the bottom of the screen is clipped.
+  const camDist = tooLarge ? Math.max(40, span) : Math.max(18, Math.min(40, span * 0.55 + 8));
+  const zoom =
+    viewport && tooLarge ? Math.min(closeUp, fitZoom(extent, viewport, camDist)) : closeUp;
   return {
     position: [extent.cx + camDist * 0.55, camDist * 1.15, extent.cz + camDist * 0.55],
     lookAt: [extent.cx, 0.5, extent.cz],
     zoom,
     camDist,
+    far: Math.max(4000, camDist * 4),
   };
 }
 
