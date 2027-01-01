@@ -41,6 +41,7 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 					UserID:        state.cfg.Telemetry.InstallID,
 					ShipToPostHog: state.enabled,
 					PostHogHost:   state.cfg.Telemetry.Host,
+					ShipWhile:     stillConsented(runningFlag(), state.tty, state.ci),
 				})
 				if initErr != nil {
 					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "logging init failed: %v\n", initErr)
