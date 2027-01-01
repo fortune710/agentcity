@@ -33,6 +33,7 @@ import {
 } from "./kitSceneResources";
 import { reducedEffectsFromQuery, totalParticleCap, weatherFromQuery } from "./particlePools";
 import { buildCitySceneModel, type CitySnapshotInput, type SceneBuilding } from "./sceneModel";
+import { fillTestMarkerMatrices } from "./testMarkers";
 import { createTrafficUpdater } from "./trafficUpdater";
 import {
   ContactShadows,
@@ -583,26 +584,45 @@ function TestMarkers({
   buildings: SceneBuilding[];
   tests: Record<string, BuildingTestState>;
 }) {
-  if (!buildings.length) return null;
+  const groups = useMemo(() => {
+    const result = new Map<Exclude<TestVisual, "none">, SceneBuilding[]>();
+    for (const building of buildings) {
+      const visual = visualFor(building.id, tests);
+      if (visual === "none") continue;
+      const group = result.get(visual) ?? [];
+      group.push(building);
+      result.set(visual, group);
+    }
+    return result;
+  }, [buildings, tests]);
   return (
     <group>
-      {buildings.map((b) => (
-        <TestMarker key={b.id} building={b} visual={visualFor(b.id, tests)} />
+      {[...groups].map(([visual, group]) => (
+        <TestMarkerGroup key={visual} buildings={group} visual={visual} />
       ))}
     </group>
   );
 }
 
-function TestMarker({ building, visual }: { building: SceneBuilding; visual: TestVisual }) {
-  if (visual === "none") return null;
+function TestMarkerGroup({
+  buildings,
+  visual,
+}: {
+  buildings: SceneBuilding[];
+  visual: Exclude<TestVisual, "none">;
+}) {
+  const meshRef = useRef<InstancedMesh>(null);
+  useLayoutEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh || typeof mesh.setMatrixAt !== "function") return;
+    fillTestMarkerMatrices(mesh, buildings);
+  }, [buildings]);
   const color = markerColor(visual);
   return (
-    <mesh
-      position={[building.x + building.w / 2, building.height + 1.1, building.z + building.d / 2]}
-    >
+    <instancedMesh ref={meshRef} args={[undefined, undefined, buildings.length]}>
       <sphereGeometry args={[0.45, 10, 10]} />
       <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.4} />
-    </mesh>
+    </instancedMesh>
   );
 }
 

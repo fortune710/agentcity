@@ -2,6 +2,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEMO_CITY_SNAPSHOT } from "./scene/webgl2/sceneModel";
 
+const sceneRecords = vi.hoisted(() => ({ snapshots: [] as unknown[] }));
+
 vi.mock("./scene/webgl2/WebGL2Scene", () => ({
   WebGL2Scene: ({
     snapshot,
@@ -9,16 +11,20 @@ vi.mock("./scene/webgl2/WebGL2Scene", () => ({
   }: {
     snapshot: { buildings: { id: string }[]; name?: string };
     tests?: Record<string, { status: string; previous: string | null }>;
-  }) => (
-    <div
-      data-testid="webgl2-scene"
-      data-buildings={String(snapshot.buildings.length)}
-      data-test-status={tests?.b_demo_000?.status}
-      data-test-previous={tests?.b_demo_000?.previous}
-    >
-      webgl2 city
-    </div>
-  ),
+  }) => {
+    sceneRecords.snapshots.push(snapshot);
+    return (
+      <div
+        data-testid="webgl2-scene"
+        data-buildings={String(snapshot.buildings.length)}
+        data-test-status={tests?.b_demo_000?.status}
+        data-test-previous={tests?.b_demo_000?.previous}
+        data-test-previous-2={tests?.b_demo_001?.previous}
+      >
+        webgl2 city
+      </div>
+    );
+  },
 }));
 
 vi.mock("./scene/WebGPUCanvas", () => ({
@@ -51,6 +57,7 @@ class FakeSocket {
 describe("App city rendering", () => {
   afterEach(() => {
     FakeSocket.instances = [];
+    sceneRecords.snapshots = [];
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
@@ -133,11 +140,13 @@ describe("App city rendering", () => {
       } as MessageEvent);
     });
     expect(screen.getByTestId("webgl2-scene")).toHaveAttribute("data-test-previous", "fail");
+    const beforePhaseChange = sceneRecords.snapshots.at(-1);
     act(() => {
       now = 1000;
       vi.advanceTimersByTime(500);
     });
     expect(screen.getByTestId("webgl2-scene")).toHaveAttribute("data-test-previous", "pass");
+    expect(sceneRecords.snapshots.at(-1)).toBe(beforePhaseChange);
     act(() => {
       now = 1500;
       vi.advanceTimersByTime(500);
@@ -171,6 +180,46 @@ describe("App city rendering", () => {
       } as MessageEvent);
     });
     expect(screen.getByTestId("webgl2-scene")).not.toHaveAttribute("data-test-status");
+  });
+
+  it("does not charge a newly arriving test for elapsed time before it arrived", async () => {
+    window.history.replaceState({}, "", "/?renderer=webgl2");
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 202 }));
+    const { App } = await import("./App");
+    const { act } = await import("@testing-library/react");
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByTestId("webgl2-scene")).toBeInTheDocument();
+    });
+    const sock = FakeSocket.instances.at(-1);
+    vi.useFakeTimers();
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    act(() => {
+      sock?.onmessage?.({
+        data: JSON.stringify({ type: "city.snapshot", seq: 1, payload: DEMO_CITY_SNAPSHOT }),
+      } as MessageEvent);
+      sock?.onmessage?.({
+        data: JSON.stringify({
+          type: "building.test",
+          seq: 2,
+          payload: { buildingId: "b_demo_000", status: "pass", previous: "fail" },
+        }),
+      } as MessageEvent);
+      now = 900;
+      sock?.onmessage?.({
+        data: JSON.stringify({
+          type: "building.test",
+          seq: 3,
+          payload: { buildingId: "b_demo_001", status: "pass", previous: "fail" },
+        }),
+      } as MessageEvent);
+      now = 1000;
+      vi.advanceTimersByTime(50);
+    });
+    expect(screen.getByTestId("webgl2-scene")).toHaveAttribute("data-test-previous", "pass");
+    expect(screen.getByTestId("webgl2-scene")).toHaveAttribute("data-test-previous-2", "fail");
   });
 
   it("loads the 5,000-building benchmark fixture from ?benchmark=5000", async () => {

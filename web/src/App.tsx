@@ -54,13 +54,18 @@ function useCityConnection() {
       if (ticker !== null) window.clearInterval(ticker);
       ticker = null;
     };
+    const advanceClock = (): boolean => {
+      if (ticker === null) return false;
+      const now = performance.now();
+      const changed = animations.advance(now - lastTick);
+      lastTick = now;
+      return changed;
+    };
     const startTicker = () => {
       if (ticker !== null || !animations.hasWork()) return;
       lastTick = performance.now();
       ticker = window.setInterval(() => {
-        const now = performance.now();
-        if (animations.advance(now - lastTick)) setTestOverrides(animations.overrides());
-        lastTick = now;
+        if (advanceClock()) setTestOverrides(animations.overrides());
         if (!animations.hasWork()) stopTicker();
       }, 50);
     };
@@ -72,6 +77,7 @@ function useCityConnection() {
     });
     const unsubEvents = store.subscribeEvents((event) => {
       if (event.type === "city.snapshot") {
+        advanceClock();
         const next = store.getState();
         const reset = needsReset || (lastCityId !== null && lastCityId !== next.cityId);
         if (reset) animations.reset();
@@ -83,13 +89,17 @@ function useCityConnection() {
         setTestOverrides(animations.overrides());
         if (!animations.hasWork()) stopTicker();
       } else if (event.type === "building.test") {
+        const changed = advanceClock();
         const payload = event.payload as { id?: string; buildingId?: string } | undefined;
         const id = payload?.buildingId ?? payload?.id ?? "";
         const test = store.getState().tests[id];
         if (test && animations.testResult(id, event.seq ?? 0, test)) {
           setTestOverrides(animations.overrides());
           startTicker();
+        } else if (changed) {
+          setTestOverrides(animations.overrides());
         }
+        if (!animations.hasWork()) stopTicker();
       }
     });
     store.connect();
@@ -163,17 +173,20 @@ export function App() {
 
   // ?demo=1 uses the rich bundled Metropolis fixture so recordings show the
   // look; live scanned cities continue to stream over the websocket.
-  const snapshot =
-    benchmark ??
-    (demo
-      ? DEMO_CITY_SNAPSHOT
-      : {
-          name: city.cityName,
-          cityId: city.cityId,
-          grid: city.grid,
-          districts: city.districts,
-          buildings: city.buildings,
-        });
+  const snapshot = useMemo(
+    () =>
+      benchmark ??
+      (demo
+        ? DEMO_CITY_SNAPSHOT
+        : {
+            name: city.cityName,
+            cityId: city.cityId,
+            grid: city.grid,
+            districts: city.districts,
+            buildings: city.buildings,
+          }),
+    [benchmark, demo, city.cityName, city.cityId, city.grid, city.districts, city.buildings],
+  );
 
   return (
     <main className={`app app-scene${demo ? " app-demo" : ""}`}>
