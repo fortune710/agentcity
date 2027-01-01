@@ -46,7 +46,7 @@ import {
 } from "./WebGL2Effects";
 import { createAdaptiveQuality } from "./adaptiveQuality";
 import { growthScales, scaleParts } from "./construction";
-import { Cranes } from "./Cranes";
+import { Rigs } from "./Rigs";
 import { Trucks } from "./Trucks";
 import { sampleBenchmark } from "./benchmarkFixture";
 import {
@@ -344,7 +344,15 @@ function CityMeshes({
           onVisible={onVisible}
         />
       )}
-      {construction ? <Cranes buildings={model.buildings} levels={construction.cranes} /> : null}
+      {construction ? (
+        <Rigs
+          buildings={model.buildings}
+          levels={construction.cranes}
+          sessions={construction.sessions}
+          lamps={construction.lamps}
+          steadyLamp={reducedEffects}
+        />
+      ) : null}
       {construction ? (
         <Trucks model={model} trucks={construction.trucks} steadyBeacon={reducedEffects} />
       ) : null}

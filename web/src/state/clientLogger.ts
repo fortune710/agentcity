@@ -1,4 +1,5 @@
 import { logger } from "../lib/logger";
+import type { CrewEvent } from "./crewController";
 
 export interface SceneInitializedFields {
   renderer: "webgpu" | "webgl2";
@@ -224,7 +225,7 @@ export async function logAnimQueue(
   await postClientLog(payload);
 }
 
-export interface WorkTruckFields {
+export interface CrewFields {
   renderer: "webgpu" | "webgl2";
   city_id: string;
   building_id: string;
@@ -234,10 +235,7 @@ export interface WorkTruckFields {
   duration_ms: number;
 }
 
-export async function logWorkTruck(
-  event: "work_truck.dispatched" | "work_truck.departed",
-  fields: WorkTruckFields,
-): Promise<void> {
+export async function logCrew(event: CrewEvent, fields: CrewFields): Promise<void> {
   const payload = { event, browser: browserId(), session_id: getSessionId(), ...fields };
   logger.info(event, payload);
   await postClientLog(payload);

@@ -12,7 +12,12 @@ vi.mock("./scene/webgl2/WebGL2Scene", () => ({
   }: {
     snapshot: { buildings: { id: string }[]; name?: string };
     tests?: Record<string, { status: string; previous: string | null }>;
-    construction?: { cranes: object; growth: object; trucks: { to: string | null }[] };
+    construction?: {
+      cranes: object;
+      growth: object;
+      lamps: string[];
+      trucks: { to: string | null }[];
+    };
   }) => {
     sceneRecords.snapshots.push(snapshot);
     return (
@@ -21,6 +26,7 @@ vi.mock("./scene/webgl2/WebGL2Scene", () => ({
         data-buildings={String(snapshot.buildings.length)}
         data-cranes={Object.keys(construction?.cranes ?? {}).join(",")}
         data-growth={Object.keys(construction?.growth ?? {}).join(",")}
+        data-lamps={construction?.lamps.join(",")}
         data-trucks={construction?.trucks.map((truck) => truck.to ?? "depot").join(",")}
         data-test-status={tests?.b_demo_000?.status}
         data-test-previous={tests?.b_demo_000?.previous}
@@ -298,6 +304,7 @@ describe("App city rendering", () => {
     expect(scene()).toHaveAttribute("data-growth", "b_demo_000");
     send("agent.edited", 6, { sessionId: "s1", buildingId: "b_demo_000" });
     send("agent.testing", 7, { sessionId: "s1" });
+    expect(scene()).toHaveAttribute("data-lamps", "b_demo_000");
     tick(3000);
     expect(scene()).toHaveAttribute("data-trucks", "b_demo_000");
     send("agent.idle", 8, { sessionId: "s1" });
