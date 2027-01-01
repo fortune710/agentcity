@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, feat/intelligent-planck-xj7fiv]
+    branches: [main]
 
 permissions:
   contents: read
@@ -152,8 +152,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Runs the cross-compiled release build on macOS 26, so that a toolchain or
-  # build change cannot silently produce darwin releases that fail to start.
+  # Runs the cross-compiled release build on macOS 26. Go 1.22 adds no LC_UUID
+  # load command. Releases still start because they are stamped with SDK 11.0
+  # (10.13 on amd64); dyld aborts the same binary when it is stamped with SDK 26.
   macos-26-smoke:
     name: macos-26-smoke
     needs: build-and-goreleaser-snapshot
