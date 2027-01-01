@@ -205,6 +205,8 @@ func TestSupervisorDiscoversCities(t *testing.T) {
 	// A deleted project is forgotten at the next rescan.
 	require.NoError(t, os.RemoveAll(later))
 	d.serves(t, "found")
+	d.stop(t)
+	assert.Len(t, d.logs.FilterMessage("daemon.city_untracked").All(), 1, "each city is reported once")
 }
 
 func TestSupervisorNeverCreatesACity(t *testing.T) {

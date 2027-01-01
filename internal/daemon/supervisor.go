@@ -170,12 +170,9 @@ func (s *supervisor) rescanLoop(ctx context.Context) <-chan struct{} {
 }
 
 func (s *supervisor) rescan(ctx context.Context) {
-	removed, err := s.opts.Registry.PruneMissing()
-	if err != nil {
+	// sync reports the cities this drops when it stops their workers.
+	if _, err := s.opts.Registry.PruneMissing(); err != nil {
 		s.failed("prune registry", "", err)
-	}
-	for _, c := range removed {
-		s.untracked(c, "missing")
 	}
 	found, err := Discover(ctx, s.opts.Discovery)
 	if err != nil && ctx.Err() == nil {
@@ -209,7 +206,9 @@ func (s *supervisor) sync(ctx context.Context) {
 		w.halt()
 		delete(s.tracked, path)
 		s.server.RemoveCity(viewID(path))
-		s.untracked(w.city, "removed")
+		s.log.Info("daemon.city_untracked",
+			zap.String("event", "daemon.city_untracked"),
+			zap.String("city_id", w.city.CityID), zap.String("path", path))
 	}
 }
 
@@ -227,12 +226,6 @@ func (s *supervisor) stopAll() {
 	for _, w := range s.tracked {
 		w.halt()
 	}
-}
-
-func (s *supervisor) untracked(c City, reason string) {
-	s.log.Info("daemon.city_untracked",
-		zap.String("event", "daemon.city_untracked"),
-		zap.String("city_id", c.CityID), zap.String("path", c.Path), zap.String("reason", reason))
 }
 
 func (s *supervisor) failed(step, path string, err error) {
