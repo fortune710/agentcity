@@ -73,7 +73,7 @@ const SKIES: Record<WeatherKind, Sky> = {
   storm: { overcast: 0.95, fog: 0.25, rain: 1, snow: 0 },
 };
 
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const lerp = (a: number, b: number, t: number) => a * (1 - t) + b * t;
 
 function mixHex(a: string, b: string, t: number): string {
   const from = Number.parseInt(a.slice(1), 16);
