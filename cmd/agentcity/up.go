@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 
+	"github.com/fortune710/agentcity/internal/citybuild"
 	"github.com/fortune710/agentcity/internal/config"
 	"github.com/fortune710/agentcity/internal/localserver"
 	"github.com/fortune710/agentcity/internal/logging"
@@ -84,16 +85,16 @@ func newUpCmd(stdout io.Writer) *cobra.Command {
 			}
 
 			active := cityRoots[0]
-			prev, err := loadCity(active)
+			prev, err := citybuild.Load(active)
 			if err != nil {
 				return err
 			}
-			c, _, fileMetrics, err := rebuildCity(active, prev)
+			c, _, fileMetrics, err := citybuild.Rebuild(active, prev)
 			if err != nil {
 				return err
 			}
-			_ = writeCity(active, c)
-			snap := snapshotFromCity(c, fileMetrics)
+			_ = citybuild.Write(active, c)
+			snap := citybuild.Snapshot(c, fileMetrics)
 
 			var citiesHandler http.HandlerFunc
 			if all {
@@ -106,7 +107,7 @@ func newUpCmd(stdout io.Writer) *cobra.Command {
 					list := make([]opt, 0, len(cityRoots))
 					for i, p := range cityRoots {
 						name := filepath.Base(p)
-						if cc, err := loadCity(p); err == nil {
+						if cc, err := citybuild.Load(p); err == nil {
 							name = cc.Name
 						}
 						list = append(list, opt{ID: fmt.Sprintf("c%d", i), Name: name, Path: p})
@@ -160,16 +161,16 @@ func newUpCmd(stdout io.Writer) *cobra.Command {
 
 			go func() {
 				for ev := range w.Events() {
-					prev, err := loadCity(active)
+					prev, err := citybuild.Load(active)
 					if err != nil {
 						continue
 					}
-					c, _, fm, err := rebuildCity(active, prev)
+					c, _, fm, err := citybuild.Rebuild(active, prev)
 					if err != nil {
 						continue
 					}
-					_ = writeCity(active, c)
-					snap := snapshotFromCity(c, fm)
+					_ = citybuild.Write(active, c)
+					snap := citybuild.Snapshot(c, fm)
 					body, _ := json.Marshal(snap)
 					_ = srv.Broadcast(protocol.Envelope{Type: protocol.TypeCitySnapshot, Payload: body})
 					if ev.Op == watcher.Modified || ev.Op == watcher.Created {
