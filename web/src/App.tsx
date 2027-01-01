@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CityCanvas } from "./scene/CityCanvas";
 import { detectRendererBackend } from "./scene/renderer/detect";
 import type { RendererBackend } from "./scene/renderer/types";
@@ -9,12 +9,18 @@ import {
   type QualityTier,
 } from "./scene/webgl2/perfBudget";
 import { DEMO_CITY_SNAPSHOT } from "./scene/webgl2/sceneModel";
-import { createWsStore, type WsState } from "./state/wsStore";
-import { createTestAnimationController } from "./state/testAnimationController";
+import {
+  createBuildingAnimationController,
+  type Construction,
+} from "./state/buildingAnimationController";
+import { logAnimQueue } from "./state/clientLogger";
+import { createWsStore, type WsEnvelope, type WsState } from "./state/wsStore";
 import { DemoMode } from "./ui/DemoMode";
 import { DiffDrawer } from "./ui/DiffDrawer";
 import { isDemoQuery } from "./ui/demoQuery";
 import { Hud } from "./ui/Hud";
+
+type Animations = ReturnType<typeof createBuildingAnimationController>;
 
 function wsUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss" : "ws";
@@ -32,7 +38,37 @@ function hudCityName(name: string | undefined): string {
   return name;
 }
 
-function useCityConnection() {
+const NO_CONSTRUCTION: Construction = { cranes: {}, growth: {} };
+
+interface AgentEventPayload {
+  sessionId?: string;
+  buildingId?: string;
+}
+
+function applyAgentEvent(animations: Animations, type: string, payload: AgentEventPayload) {
+  const session = payload.sessionId ?? "";
+  const id = payload.buildingId ?? "";
+  if (type === "agent.intent") animations.agentIntent(id, session);
+  else if (type === "agent.edited") animations.agentEdited(id, session);
+  else if (type === "agent.idle") animations.agentIdle(session);
+}
+
+function applyBuildingEvent(animations: Animations, event: WsEnvelope, state: WsState) {
+  const payload = event.payload as { id?: string; buildingId?: string } | undefined;
+  const id = payload?.buildingId ?? payload?.id ?? "";
+  if (event.type === "building.updated") {
+    const building = state.buildings.find((candidate) => candidate.id === id);
+    if (building) {
+      const shape = { loc: building.loc ?? 0, tier: building.tier };
+      animations.updated(id, event.seq ?? 0, shape);
+    }
+  } else if (event.type === "building.test") {
+    const test = state.tests[id];
+    if (test) animations.testResult(id, event.seq ?? 0, test);
+  }
+}
+
+function useCityConnection(renderer: RendererBackend | null) {
   const store = useMemo(
     () =>
       createWsStore({
@@ -42,14 +78,29 @@ function useCityConnection() {
   );
   const [city, setCity] = useState<WsState>(store.getState());
   const [testOverrides, setTestOverrides] = useState<WsState["tests"]>({});
+  const [construction, setConstruction] = useState(NO_CONSTRUCTION);
+  const rendererRef = useRef(renderer);
+  rendererRef.current = renderer;
 
   useEffect(() => {
-    const animations = createTestAnimationController();
-    let needsReset = true;
+    let eventStarted = performance.now();
+    const animations = createBuildingAnimationController((event, fields) => {
+      void logAnimQueue(event, {
+        ...fields,
+        city_id: store.getState().cityId,
+        renderer: rendererRef.current ?? "webgl2",
+        duration_ms: Math.round(performance.now() - eventStarted),
+      });
+    });
+    let needsReconnect = false;
     let lastCityId: string | null = null;
     let wasConnected = false;
     let ticker: number | null = null;
     let lastTick = 0;
+    const publish = () => {
+      setTestOverrides(animations.overrides());
+      setConstruction(animations.construction());
+    };
     const stopTicker = () => {
       if (ticker !== null) window.clearInterval(ticker);
       ticker = null;
@@ -65,42 +116,42 @@ function useCityConnection() {
       if (ticker !== null || !animations.hasWork()) return;
       lastTick = performance.now();
       ticker = window.setInterval(() => {
-        if (advanceClock()) setTestOverrides(animations.overrides());
+        if (advanceClock()) publish();
         if (!animations.hasWork()) stopTicker();
       }, 50);
     };
     const unsub = store.subscribe(() => {
       const next = store.getState();
-      if (wasConnected && !next.connected) needsReset = true;
+      if (wasConnected && !next.connected) needsReconnect = true;
       wasConnected = next.connected;
       setCity(next);
     });
     const unsubEvents = store.subscribeEvents((event) => {
+      eventStarted = performance.now();
+      advanceClock();
+      const next = store.getState();
       if (event.type === "city.snapshot") {
-        advanceClock();
-        const next = store.getState();
-        const reset = needsReset || (lastCityId !== null && lastCityId !== next.cityId);
-        if (reset) animations.reset();
-        needsReset = false;
+        const cityChanged = lastCityId !== null && lastCityId !== next.cityId;
+        const restore = needsReconnect || cityChanged || lastCityId === null;
+        if (cityChanged) animations.reset();
+        else if (needsReconnect) animations.reconnect();
+        needsReconnect = false;
         lastCityId = next.cityId;
-        const buildingIds = next.buildings.map((building) => building.id);
-        animations.snapshot(next.snapshotSeq, buildingIds);
-        if (reset) animations.restore(next.tests, buildingIds);
-        setTestOverrides(animations.overrides());
-        if (!animations.hasWork()) stopTicker();
-      } else if (event.type === "building.test") {
-        const changed = advanceClock();
-        const payload = event.payload as { id?: string; buildingId?: string } | undefined;
-        const id = payload?.buildingId ?? payload?.id ?? "";
-        const test = store.getState().tests[id];
-        if (test && animations.testResult(id, event.seq ?? 0, test)) {
-          setTestOverrides(animations.overrides());
-          startTicker();
-        } else if (changed) {
-          setTestOverrides(animations.overrides());
+        animations.snapshot(next.snapshotSeq, next.buildings);
+        if (restore) {
+          animations.restore(
+            next.tests,
+            next.buildings.map((building) => building.id),
+          );
         }
-        if (!animations.hasWork()) stopTicker();
+      } else if (event.type.startsWith("agent.")) {
+        applyAgentEvent(animations, event.type, event.payload ?? {});
+      } else {
+        applyBuildingEvent(animations, event, next);
       }
+      publish();
+      if (animations.hasWork()) startTicker();
+      else stopTicker();
     });
     store.connect();
     return () => {
@@ -111,7 +162,7 @@ function useCityConnection() {
     };
   }, [store]);
 
-  return { store, city, testOverrides };
+  return { store, city, testOverrides, construction };
 }
 
 function useDetectedRenderer(): RendererBackend | null {
@@ -156,8 +207,8 @@ function CityDiff({ city, onClose }: { city: WsState; onClose: () => void }) {
 
 export function App() {
   const demo = useMemo(() => isDemoQuery(), []);
-  const { store, city, testOverrides } = useCityConnection();
   const renderer = useDetectedRenderer();
+  const { store, city, testOverrides, construction } = useCityConnection(renderer);
   const benchmarkCount = useMemo(
     () => benchmarkCountFromQuery(typeof window === "undefined" ? "" : window.location.search),
     [],
@@ -212,6 +263,7 @@ export function App() {
             renderer={renderer}
             snapshot={snapshot}
             tests={{ ...city.tests, ...testOverrides }}
+            construction={construction}
             onPick={(buildingId) => {
               store.requestDiff(buildingId);
             }}

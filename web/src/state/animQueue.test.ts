@@ -69,4 +69,33 @@ describe("per-building animation queue", () => {
     ]);
     expect(queue.active("a")?.progress).toBe(0.5);
   });
+
+  it("inserts steps ahead of a pending step when asked", () => {
+    const queue = createAnimationQueue();
+    queue.enqueueBatch("a", 1, [
+      { kind: "extinguish", durationMs: 100 },
+      { kind: "flag", durationMs: 100 },
+    ]);
+    queue.enqueueBatch("a", 2, [{ kind: "growth", durationMs: 100 }], "flag");
+    expect(queue.pending("a").map((step) => step.kind)).toEqual(["extinguish", "growth", "flag"]);
+  });
+
+  it("caps depth by dropping the oldest steps that have not started", () => {
+    const queue = createAnimationQueue();
+    for (let seq = 1; seq <= 20; seq++) {
+      queue.enqueue("a", { sequence: seq, kind: "test", durationMs: 100 });
+    }
+    expect(queue.pending("a").map((step) => step.sequence)).toEqual([
+      1, 14, 15, 16, 17, 18, 19, 20,
+    ]);
+  });
+
+  it("keeps only growth steps across a reconnect and accepts restarted sequences", () => {
+    const queue = createAnimationQueue();
+    queue.enqueue("a", { sequence: 9, kind: "growth", durationMs: 100 });
+    queue.enqueue("a", { sequence: 10, kind: "flag", durationMs: 100 });
+    queue.rebase();
+    expect(queue.pending("a").map((step) => step.kind)).toEqual(["growth"]);
+    expect(queue.enqueue("a", { sequence: 0, kind: "test", durationMs: 100 })).toBe(true);
+  });
 });

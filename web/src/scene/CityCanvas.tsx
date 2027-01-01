@@ -1,3 +1,4 @@
+import type { Construction } from "../state/buildingAnimationController";
 import type { RendererBackend } from "./renderer/types";
 import type { CitySnapshotInput } from "./webgl2/sceneModel";
 import type { BuildingTestState, WebGL2SceneProps } from "./webgl2/WebGL2Scene";
@@ -7,6 +8,7 @@ export interface CityCanvasProps {
   renderer: RendererBackend;
   snapshot: CitySnapshotInput;
   tests?: Record<string, BuildingTestState>;
+  construction?: Construction;
   onPick?: WebGL2SceneProps["onPick"];
   onQualityChange?: WebGL2SceneProps["onQualityChange"];
 }
@@ -20,6 +22,7 @@ export function CityCanvas({
   renderer: _renderer,
   snapshot,
   tests,
+  construction,
   onPick,
   onQualityChange,
 }: CityCanvasProps) {
@@ -27,6 +30,7 @@ export function CityCanvas({
     <WebGL2Scene
       snapshot={snapshot}
       tests={tests}
+      construction={construction}
       onPick={onPick}
       onQualityChange={onQualityChange}
     />

@@ -18,6 +18,7 @@ import {
   logSceneInitialized,
   logShaderError,
 } from "../../state/clientLogger";
+import type { Construction } from "../../state/buildingAnimationController";
 import {
   ALL_PART_KINDS,
   groupPartsByKind,
@@ -44,6 +45,8 @@ import {
   WeatherParticles,
 } from "./WebGL2Effects";
 import { createAdaptiveQuality } from "./adaptiveQuality";
+import { growthScales, scaleParts } from "./construction";
+import { Cranes } from "./Cranes";
 import { sampleBenchmark } from "./benchmarkFixture";
 import {
   benchmarkCountFromQuery,
@@ -81,6 +84,7 @@ const KIT_INSTANCE_LIMIT = 180;
 export interface WebGL2SceneProps {
   snapshot: CitySnapshotInput;
   tests?: Record<string, BuildingTestState>;
+  construction?: Construction;
   onPick?: (buildingId: string) => void;
   onQualityChange?: (tier: QualityTier) => void;
 }
@@ -104,7 +108,13 @@ function readSearch(): string {
   return typeof window === "undefined" ? "" : window.location.search;
 }
 
-export function WebGL2Scene({ snapshot, tests, onPick, onQualityChange }: WebGL2SceneProps) {
+export function WebGL2Scene({
+  snapshot,
+  tests,
+  construction,
+  onPick,
+  onQualityChange,
+}: WebGL2SceneProps) {
   const started = useRef(performance.now());
   const model = useMemo(() => buildCitySceneModel(snapshot), [snapshot]);
   const override = qualityFromQuery(readSearch());
@@ -189,6 +199,7 @@ export function WebGL2Scene({ snapshot, tests, onPick, onQualityChange }: WebGL2
       <CityMeshes
         model={model}
         tests={visualTests}
+        construction={construction}
         weather={weather}
         reducedEffects={reducedEffects}
         onPick={onPick}
@@ -218,6 +229,7 @@ function CameraRig({ framing }: { framing: ReturnType<typeof cameraFraming> }) {
 function CityMeshes({
   model,
   tests,
+  construction,
   weather,
   reducedEffects,
   onPick,
@@ -228,6 +240,7 @@ function CityMeshes({
 }: {
   model: ReturnType<typeof buildCitySceneModel>;
   tests: Record<string, BuildingTestState>;
+  construction?: Construction;
   weather: ReturnType<typeof weatherFromQuery>;
   reducedEffects: boolean;
   onPick?: (buildingId: string) => void;
@@ -324,11 +337,13 @@ function CityMeshes({
         <Buildings
           model={model}
           tests={tests}
+          growth={construction?.growth}
           onPick={onPick}
           keepAll={keepBuildings}
           onVisible={onVisible}
         />
       )}
+      {construction ? <Cranes buildings={model.buildings} levels={construction.cranes} /> : null}
       <Traffic model={model} />
     </group>
   );
@@ -370,20 +385,31 @@ function GroundPlane({ extent }: { extent: CityExtent }) {
 function Buildings({
   model,
   tests,
+  growth,
   onPick,
   keepAll,
   onVisible,
 }: {
   model: ReturnType<typeof buildCitySceneModel>;
   tests: Record<string, BuildingTestState>;
+  growth?: Construction["growth"];
   onPick?: (buildingId: string) => void;
   keepAll: boolean;
   onVisible: (count: number) => void;
 }) {
   const useKit = model.buildings.length <= KIT_INSTANCE_LIMIT;
-  const groups = useMemo(
+  const baseGroups = useMemo(
     () => (useKit ? groupPartsByKind(model.buildings) : null),
     [model.buildings, useKit],
+  );
+  const scales = useMemo(() => growthScales(model.buildings, growth ?? {}), [model, growth]);
+  const growing = Object.keys(scales).length > 0;
+  const buildings = useMemo(
+    () =>
+      growing
+        ? model.buildings.map((b) => ({ ...b, height: b.height * (scales[b.id] ?? 1) }))
+        : model.buildings,
+    [growing, model.buildings, scales],
   );
   const meshRef = useRef<InstancedMesh>(null);
   const fallback = useMemo(() => createFallbackBuildingResources(useKit), [useKit]);
@@ -402,12 +428,12 @@ function Buildings({
     }
     const mesh = meshRef.current;
     if (!mesh || !geometry || typeof mesh.setMatrixAt !== "function") return;
-    const visible = fillBuildingMatrices(mesh, model.buildings, null);
+    const visible = fillBuildingMatrices(mesh, buildings, null);
     onVisible(visible);
-    writeFacadeAttributes(geometry, model.buildings);
-    filledBuildings.current = model.buildings;
+    writeFacadeAttributes(geometry, buildings);
+    filledBuildings.current = buildings;
     filledOnce.current = true;
-  }, [geometry, model.buildings, onVisible, useKit]);
+  }, [buildings, geometry, model.buildings.length, onVisible, useKit]);
 
   useFrame(() => {
     if (useKit) return;
@@ -418,7 +444,7 @@ function Buildings({
     if (
       shouldSkipBuildingMatrixFill({
         keepAll,
-        buildingsUnchanged: filledBuildings.current === model.buildings,
+        buildingsUnchanged: filledBuildings.current === buildings,
         cameraUnchanged,
         alreadyFilled: filledOnce.current,
       })
@@ -428,11 +454,11 @@ function Buildings({
     const radius = Math.max(80, camera.position.length() * 1.4);
     const visible = fillBuildingMatrices(
       mesh,
-      model.buildings,
+      buildings,
       keepAll ? null : cityViewFromCamera(camera.position.x, camera.position.z, radius),
     );
     onVisible(visible);
-    filledBuildings.current = model.buildings;
+    filledBuildings.current = buildings;
     filledCamera.current = { x: camera.position.x, z: camera.position.z };
     filledOnce.current = true;
   });
@@ -471,7 +497,7 @@ function Buildings({
   return (
     <group>
       {ALL_PART_KINDS.map((kind) => {
-        const parts = groups?.[kind] ?? [];
+        const parts = scaleParts(baseGroups?.[kind] ?? [], scales);
         if (!parts.length) return null;
         return (
           <KitPartMesh
