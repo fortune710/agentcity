@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -94,7 +95,9 @@ func TestQueriesAreLoggedWithTheRequest(t *testing.T) {
 }
 
 func TestConnectFailsWithoutAServer(t *testing.T) {
-	_, err := Connect(context.Background(), "mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=200", "x")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, err := Connect(ctx, "mongodb://127.0.0.1:1/", "x")
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "password")
 	_, err = Connect(context.Background(), "mongodb://user:password@[bad", "x")
