@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -253,6 +254,12 @@ func (s *supervisor) failed(step, path string, err error) {
 
 // failedCity reports a city's failure once, however often it is tried again.
 func (s *supervisor) failedCity(w *worker, step string, err error) {
+	// A missing file or folder is cheap to look for again and may soon be back.
+	if errors.Is(err, fs.ErrNotExist) {
+		w.failures = 0
+	} else {
+		w.failures++
+	}
 	if report := step + ": " + err.Error(); report != w.reported {
 		w.reported = report
 		s.failed(step, w.city.Path, err)
