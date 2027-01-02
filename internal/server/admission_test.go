@@ -2,8 +2,11 @@ package server
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,27 +14,28 @@ import (
 )
 
 func TestWholeCityWritesAreFewAtOnce(t *testing.T) {
-	slots := &writeSlots{held: map[string]int{}}
-	first, ok := slots.take("a")
+	writes := newSlots()
+	take := func(user string) (func(), bool) { return writes.take(user, maxWrites, maxWritesPerUser) }
+	first, ok := take("a")
 	require.True(t, ok)
-	_, ok = slots.take("a")
+	_, ok = take("a")
 	require.True(t, ok)
-	_, ok = slots.take("a")
+	_, ok = take("a")
 	assert.False(t, ok, "one user does not take them all")
 	for _, user := range []string{"b", "b", "c", "c"} {
-		_, ok = slots.take(user)
+		_, ok = take(user)
 		require.True(t, ok)
 	}
-	_, ok = slots.take("d")
+	_, ok = take("d")
 	assert.False(t, ok, "the server only holds so many")
 	first()
-	_, ok = slots.take("d")
+	_, ok = take("d")
 	assert.True(t, ok)
 }
 
 func TestABusyServerSaysWhenToComeBack(t *testing.T) {
 	deps, _, _ := cityOf(VisibilityPrivate)
-	deps.writes = &writeSlots{held: map[string]int{}, total: maxWrites}
+	deps.writes, deps.uploads = &slots{held: map[string]int{}, total: maxWrites}, newSlots()
 	req := httptest.NewRequest(http.MethodPost, "/v1/cities", nil)
 	req.Header.Set("Authorization", "Bearer owner-token")
 	rec := httptest.NewRecorder()
@@ -47,4 +51,45 @@ func TestOnlySoManyOperationsAreRead(t *testing.T) {
 	assert.False(t, body.Ops.tooMany)
 	require.Error(t, json.Unmarshal([]byte(`{"ops":{}}`), &body))
 	require.Error(t, json.Unmarshal([]byte(`{"ops":[1]}`), &body))
+}
+
+// stalledBody is an upload that starts and then sends nothing.
+type stalledBody struct {
+	reading, release chan struct{}
+	once             sync.Once
+}
+
+func (b *stalledBody) Read([]byte) (int, error) {
+	b.once.Do(func() { close(b.reading) })
+	<-b.release
+	return 0, io.EOF
+}
+
+func TestASlowUploadHoldsNoWriteSlot(t *testing.T) {
+	deps, _, _ := cityOf(VisibilityPrivate)
+	handler := NewHandler(deps)
+	post := func(body io.Reader) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/cities", body)
+		req.Header.Set("Authorization", "Bearer owner-token")
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	release := make(chan struct{})
+	var stalled sync.WaitGroup
+	defer stalled.Wait()
+	defer close(release)
+	for range maxWritesPerUser {
+		body := &stalledBody{reading: make(chan struct{}), release: release}
+		stalled.Add(1)
+		go func() {
+			defer stalled.Done()
+			post(body)
+		}()
+		<-body.reading
+	}
+
+	rec := post(strings.NewReader("{}"))
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, "it is read and judged: %s", rec.Body)
 }

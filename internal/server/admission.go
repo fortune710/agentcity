@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -18,21 +19,29 @@ const (
 	// A whole-city write can hold tens of megabytes, so only a few run at once.
 	maxWrites        = 6
 	maxWritesPerUser = 2
-	writeReadTimeout = 30 * time.Second
+
+	// Its body is read first, so that a slow upload holds up only uploads.
+	// Each holds no more than documentBody.sent of memory meanwhile.
+	maxUploads        = 24
+	maxUploadsPerUser = 3
+	writeReadTimeout  = 30 * time.Second
 )
 
-// writeSlots counts the whole-city writes in progress, by user.
-type writeSlots struct {
+// slots counts the heavy requests of one kind in progress, by user.
+type slots struct {
 	mu    sync.Mutex
 	held  map[string]int
 	total int
 }
 
-// take reserves a slot for user and returns how to give it back.
-func (s *writeSlots) take(user string) (release func(), ok bool) {
+func newSlots() *slots { return &slots{held: map[string]int{}} }
+
+// take reserves one of most slots, of which user may hold each, and returns how
+// to give it back.
+func (s *slots) take(user string, most, each int) (release func(), ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.total >= maxWrites || s.held[user] >= maxWritesPerUser {
+	if s.total >= most || s.held[user] >= each {
 		return nil, false
 	}
 	s.total++
@@ -47,18 +56,34 @@ func (s *writeSlots) take(user string) (release func(), ok bool) {
 	}, true
 }
 
-// admit lets a whole-city write start, or asks the client to come back. The
-// body must then arrive promptly, as a slow one keeps its slot.
+// admit reads the body of a whole-city write and then lets the write start, or
+// asks the client to come back.
 func (d Deps) admit(w http.ResponseWriter, r *http.Request, u *User) (release func(), ok bool) {
-	release, ok = d.writes.take(u.ID)
+	uploaded, ok := d.uploads.take(u.ID, maxUploads, maxUploadsPerUser)
 	if !ok {
-		w.Header().Set("Retry-After", "2")
-		writeError(w, http.StatusServiceUnavailable, "busy", "too many syncs at once, try again")
+		busy(w)
 		return nil, false
 	}
+	defer uploaded()
 	// Not every writer can set one, and the server's own timeout still applies.
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(writeReadTimeout))
-	return release, true
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, documentBody.sent))
+	if err != nil {
+		badBody(w, err)
+		return nil, false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	release, ok = d.writes.take(u.ID, maxWrites, maxWritesPerUser)
+	if !ok {
+		busy(w)
+	}
+	return release, ok
+}
+
+// busy asks a client to try again shortly.
+func busy(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "2")
+	writeError(w, http.StatusServiceUnavailable, "busy", "too many syncs at once, try again")
 }
 
 // opList is a change's operations. No more than maxOps are read, so that a
