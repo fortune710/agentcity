@@ -72,6 +72,21 @@ jobs:
         env:
           GOFLAGS: ${{ runner.os == 'macOS' && '-ldflags=-linkmode=external' || '' }}
         run: go test -count=1 ./internal/daemon/...
+      - name: Register a real background service
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          GOFLAGS: ${{ runner.os == 'macOS' && '-ldflags=-linkmode=external' || '' }}
+          AGENTCITY_SERVICE_E2E: "1"
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            # The runner has no user session until lingering starts one.
+            sudo loginctl enable-linger "$USER"
+            XDG_RUNTIME_DIR="/run/user/$(id -u)"
+            export XDG_RUNTIME_DIR
+            for _ in $(seq 30); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          fi
+          go test -count=1 -v -timeout 15m -run TestRealServiceManager ./internal/daemon/service/
 
   web-lint-typecheck-test:
     name: web-lint-typecheck-test

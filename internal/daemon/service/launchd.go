@@ -16,12 +16,6 @@ import (
 
 const launchdLabel = "com.agentcity.daemon"
 
-// bootout returns before the agent has exited, and launchd gives it 20 s.
-var (
-	launchdPoll        = 200 * time.Millisecond
-	launchdExitTimeout = 25 * time.Second
-)
-
 var launchdTemplate = template.Must(template.New("plist").Funcs(template.FuncMap{
 	"xml": escapeXML,
 }).Parse(`<?xml version="1.0" encoding="UTF-8"?>
@@ -133,18 +127,18 @@ func (l *launchd) enable(ctx context.Context) {
 
 // waitUnloaded returns once launchd has forgotten the agent.
 func (l *launchd) waitUnloaded(ctx context.Context) error {
-	deadline := time.Now().Add(launchdExitTimeout)
+	deadline := time.Now().Add(exitTimeout)
 	for {
 		if _, ok := l.loaded(ctx); !ok {
 			return ctx.Err()
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("launch agent is still running after %s", launchdExitTimeout)
+			return fmt.Errorf("launch agent is still running after %s", exitTimeout)
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(launchdPoll):
+		case <-time.After(exitPoll):
 		}
 	}
 }

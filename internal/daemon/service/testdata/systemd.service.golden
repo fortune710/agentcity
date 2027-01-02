@@ -1,0 +1,11 @@
+[Unit]
+Description=AgentCity background daemon
+
+[Service]
+ExecStart="/Users/Jane Doe/bin/agentcity" "daemon" "run"
+Environment="PATH=/usr/bin:/opt/a&b"
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
