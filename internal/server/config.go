@@ -14,6 +14,9 @@ const minSecretLen = 32
 
 var hostPattern = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)*$`)
 
+// numberPattern is a last label that makes a browser read a name as IPv4.
+var numberPattern = regexp.MustCompile(`^([0-9]+|0x[0-9a-f]*)$`)
+
 // Config is what the server reads from its environment.
 type Config struct {
 	Port          int
@@ -133,7 +136,7 @@ func originHost(host string) (string, bool) {
 	host = strings.ToLower(host)
 	labels := strings.Split(host, ".")
 	// A browser reads a name that ends in a number as an IPv4 address.
-	if _, err := strconv.Atoi(labels[len(labels)-1]); err == nil || !hostPattern.MatchString(host) {
+	if numberPattern.MatchString(labels[len(labels)-1]) || !hostPattern.MatchString(host) {
 		return "", false
 	}
 	return host, true

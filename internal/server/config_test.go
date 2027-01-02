@@ -136,6 +136,7 @@ func TestTheWebsiteAddress(t *testing.T) {
 		"city.example.com", "ftp://city.example.com", "https://city.example.com/app", "https://u@x", "http://city.example.com",
 		"https://café.example.com", "https://city.example.com:0", "https://city.example.com:70000",
 		"https://[fe80::1%25eth0]", "https://a b.com", "https://%63ity.example.com",
+		"https://0x7f000001", "https://127.0.0.0x1", "https://city.example.0X",
 	} {
 		_, err := load("PUBLIC_URL", bad)
 		require.ErrorContains(t, err, "PUBLIC_URL", bad)
