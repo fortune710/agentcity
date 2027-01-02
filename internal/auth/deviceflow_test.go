@@ -49,7 +49,7 @@ func (g *fakeGitHub) start(t *testing.T) (*DeviceFlow, *[]time.Duration) {
 	flow := &DeviceFlow{
 		ClientID: "client-1", BaseURL: srv.URL,
 		now: func() time.Time { return now },
-		sleep: func(ctx context.Context, d time.Duration) error {
+		Pause: func(ctx context.Context, d time.Duration) error {
 			slept = append(slept, d)
 			now = now.Add(d)
 			return ctx.Err()

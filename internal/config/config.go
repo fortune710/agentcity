@@ -17,6 +17,7 @@ type Config struct {
 	Host              string          `yaml:"host"`
 	Telemetry         TelemetryConfig `yaml:"telemetry"`
 	Visual            VisualConfig    `yaml:"visual,omitempty"`
+	Server            string          `yaml:"server,omitempty"` // the sync server last signed in to
 }
 
 // VisualConfig holds optional defaults for the city's local look.
