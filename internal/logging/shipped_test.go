@@ -97,3 +97,43 @@ func TestShippingStopsWhenItIsNoLongerAllowed(t *testing.T) {
 	assert.Contains(t, sink.sent(), "before.opt_out")
 	assert.NotContains(t, sink.sent(), "after.opt_out")
 }
+
+// Names hold spaces, quotes and colons, so where a path ends cannot be told.
+func TestShippedLogsLeaveNothingOfAnAwkwardPath(t *testing.T) {
+	sink, url := newCollector(t)
+	people := t.TempDir()
+	home := filepath.Join(people, "sam")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	inst, err := logging.New(logging.Options{
+		LogDir: t.TempDir(), ShipToPostHog: true, PostHogToken: fakeProjectToken(), PostHogHost: url,
+	})
+	require.NoError(t, err)
+	for _, message := range []string{
+		"open " + home + "/Bo's Clients/secret-one/x.go: permission denied",
+		"stat /srv/logs 10:30/secret-two: no such file or directory",
+		`open "/srv/say "hi"/secret-three": file exists`,
+		"lstat " + home + "antha/clients/secret-four: not a directory",
+		"dir:/srv/secret-five",
+		"merge of plans/secret-six.go failed",
+		`read C:\Users\Bo O'Neil\secret-seven: Access is denied.`,
+	} {
+		inst.Logger.Warn("daemon.watch_error", zap.Error(errors.New(message)))
+		inst.Logger.Info(message)
+	}
+	inst.Logger.Info("nested", zap.Any("cities", []map[string]any{
+		{"path": "/srv/secret-eight", "where": "/srv/secret-nine", "name": "kept-name"},
+	}), zap.Strings("fields", []string{"/srv/secret-ten", "kept-field"}))
+	require.NoError(t, inst.Shutdown(context.Background()))
+
+	sent := sink.sent()
+	for _, leaked := range []string{"secret-", "Clients", "Neil", "antha", "clients"} {
+		assert.NotContains(t, sent, leaked)
+	}
+	for _, kept := range []string{
+		"permission denied", "no such file or directory", "file exists", "not a directory",
+		"Access is denied.", "merge of [path]", "kept-name", "kept-field",
+	} {
+		assert.Contains(t, sent, kept)
+	}
+}
