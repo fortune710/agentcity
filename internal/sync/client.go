@@ -22,6 +22,7 @@ var (
 	ErrUnauthorized = errors.New("the server does not accept this session")
 	ErrForbidden    = errors.New("you may not do that with this city")
 	ErrNotFound     = errors.New("the server has no such city")
+	ErrNoSuchUser   = errors.New("the server does not know that user")
 	ErrConflict     = errors.New("the city changed on the server")
 	ErrRejected     = errors.New("the server refused the city")
 	ErrUnavailable  = errors.New("the server cannot take this right now")
@@ -131,6 +132,9 @@ func (c *Client) call(ctx context.Context, method, path string, body, into any) 
 	if res.StatusCode >= http.StatusMultipleChoices {
 		return refused(res.StatusCode, answer)
 	}
+	if into == nil {
+		return nil
+	}
 	if err := json.NewDecoder(answer).Decode(into); err != nil {
 		return fmt.Errorf("read the answer of %s: %w", c.Host, err)
 	}
@@ -140,6 +144,7 @@ func (c *Client) call(ctx context.Context, method, path string, body, into any) 
 func refused(status int, body io.Reader) error {
 	var answer struct {
 		Error struct {
+			Code    string `json:"code"`
 			Message string `json:"message"`
 		} `json:"error"`
 	}
@@ -158,6 +163,9 @@ func refused(status int, body io.Reader) error {
 		kind = ErrForbidden
 	case http.StatusNotFound:
 		kind = ErrNotFound
+		if answer.Error.Code == "user_not_found" {
+			kind = ErrNoSuchUser
+		}
 	case http.StatusConflict:
 		kind = ErrConflict
 	case http.StatusBadRequest, http.StatusRequestEntityTooLarge,

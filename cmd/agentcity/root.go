@@ -101,6 +101,7 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newLoginCmd(stdout))
 	root.AddCommand(newLogoutCmd(stdout))
 	root.AddCommand(newSyncCmd(stdout))
+	root.AddCommand(newMembersCmd(stdout))
 
 	return root
 }

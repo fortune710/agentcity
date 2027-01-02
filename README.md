@@ -39,6 +39,16 @@ agentcity up --auto-sync     # keep syncing while serving
 
 While you are signed in, the daemon also syncs the cities you set up with `init` or `up`, and any you have synced before. Commits and pushes are sent at once, other changes after a short pause, and changes made offline are sent when the server is reachable again.
 
+To share a city you own with a teammate who has signed in to the same server:
+
+```bash
+agentcity members add <github-user>                 # may see it
+agentcity members add <github-user> --role editor   # may also sync changes
+agentcity members list
+agentcity members remove <github-user>
+```
+
+
 ## Development
 
 ```bash
