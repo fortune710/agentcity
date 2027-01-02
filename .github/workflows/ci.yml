@@ -73,7 +73,6 @@ jobs:
           GOFLAGS: ${{ runner.os == 'macOS' && '-ldflags=-linkmode=external' || '' }}
         run: go test -count=1 ./internal/daemon/...
       - name: Register a real background service
-        if: runner.os != 'Windows'
         shell: bash
         env:
           GOFLAGS: ${{ runner.os == 'macOS' && '-ldflags=-linkmode=external' || '' }}
