@@ -1,10 +1,17 @@
 import js from "@eslint/js";
+import pluginQuery from "@tanstack/eslint-plugin-query";
 import globals from "globals";
 import react from "eslint-plugin-react";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import eslintConfigPrettier from "eslint-config-prettier";
 import tseslint from "typescript-eslint";
+import noApiInEffect from "./eslint-rules/no-api-in-effect.js";
+
+const sources = ["src/**/*.{ts,tsx}"];
+const tests = ["**/*.test.{ts,tsx}", "src/test/**"];
+/** The one folder that talks to a server. */
+const api = "src/lib/api/**";
 
 export default tseslint.config(
   {
@@ -70,6 +77,46 @@ export default tseslint.config(
       "no-nested-ternary": "error",
       "max-lines-per-function": ["warn", { max: 80, skipBlankLines: true, skipComments: true }],
       complexity: ["warn", 12],
+    },
+  },
+  ...pluginQuery.configs["flat/recommended"],
+  {
+    files: sources,
+    plugins: { agentcity: { rules: { "no-api-in-effect": noApiInEffect } } },
+    rules: { "agentcity/no-api-in-effect": "error" },
+  },
+  // Requests are made in src/lib/api and read through src/queries.
+  {
+    files: sources,
+    ignores: [api, ...tests],
+    rules: {
+      "no-restricted-globals": ["error", "fetch", "XMLHttpRequest", "EventSource"],
+      "no-restricted-properties": [
+        "error",
+        { object: "window", property: "fetch" },
+        { object: "globalThis", property: "fetch" },
+        { object: "self", property: "fetch" },
+        { object: "navigator", property: "sendBeacon" },
+      ],
+    },
+  },
+  {
+    files: sources,
+    // The logger sends telemetry, which nothing waits for or reads.
+    ignores: [api, "src/queries/**", "src/state/clientLogger.ts", ...tests],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/api/*"],
+              allowTypeImports: true,
+              message: "Read and write through src/queries.",
+            },
+          ],
+        },
+      ],
     },
   },
   eslintConfigPrettier,
