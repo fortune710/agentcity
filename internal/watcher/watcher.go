@@ -34,6 +34,8 @@ type Options struct {
 
 // Watcher recursively watches a tree and emits normalized events.
 type Watcher struct {
+	rootLost chan struct{}
+	lost     sync.Once
 	root     string
 	opts     Options
 	fs       *fsnotify.Watcher
@@ -82,14 +84,20 @@ func New(opts Options) (*Watcher, error) {
 		fs:      fsw,
 		ignorer: ignorer,
 		events:  make(chan Event, 64),
-		clock:   clock,
-		onStale: opts.OnStale,
-		meta:    make(map[string]fileMeta),
+
+		rootLost: make(chan struct{}),
+		clock:    clock,
+		onStale:  opts.OnStale,
+		meta:     make(map[string]fileMeta),
 	}
 	w.moves = NewMoveBuffer(opts.MoveWindow, clock, w.dispatch)
 	w.debounce = NewDebouncer(opts.Debounce, clock, w.moves.Push)
 	return w, nil
 }
+
+// RootLost is closed when the watched folder itself is removed or renamed
+// away. Nothing under a folder of the same name is watched after that.
+func (w *Watcher) RootLost() <-chan struct{} { return w.rootLost }
 
 // Events returns the normalized event stream.
 func (w *Watcher) Events() <-chan Event {
@@ -199,6 +207,9 @@ func (w *Watcher) handle(ev fsnotify.Event) {
 	}
 	rel = filepath.ToSlash(rel)
 	if rel == "." {
+		if ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename) {
+			w.lost.Do(func() { close(w.rootLost) })
+		}
 		return
 	}
 

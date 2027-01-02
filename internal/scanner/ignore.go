@@ -3,6 +3,7 @@ package scanner
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -71,7 +72,14 @@ func NewIgnoreMatcher(root string) (*IgnoreMatcher, error) {
 	return m, nil
 }
 
+// maxIgnoreBytes is far more than any real ignore file.
+const maxIgnoreBytes = 1 << 20
+
 func (m *IgnoreMatcher) loadFile(path, base string) error {
+	// Opening a pipe would block, and a device has no end. Neither is a list.
+	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
+		return nil
+	}
 	f, err := os.Open(path) //nolint:gosec
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -80,7 +88,7 @@ func (m *IgnoreMatcher) loadFile(path, base string) error {
 		return fmt.Errorf("open %s: %w", path, err)
 	}
 	defer func() { _ = f.Close() }()
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(io.LimitReader(f, maxIgnoreBytes))
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") {

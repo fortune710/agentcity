@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -40,7 +41,7 @@ type State struct {
 // The state is empty for a moment while the daemon starts.
 func Running(dir string) (State, bool, error) {
 	var state State
-	unlock, err := lockFile(filepath.Join(dir, lockName), false)
+	unlock, err := lockShared(filepath.Join(dir, lockName))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return state, false, nil
@@ -58,6 +59,18 @@ func Running(dir string) (State, bool, error) {
 		return state, true, fmt.Errorf("read daemon state: %w", err)
 	}
 	return state, true, nil
+}
+
+// lockDaemon takes the daemon's lock, waiting out a status check that holds it
+// for a moment.
+func lockDaemon(path string) (func(), error) {
+	for attempt := 1; ; attempt++ {
+		unlock, err := lockFile(path, false)
+		if !errors.Is(err, ErrLocked) || attempt == 20 {
+			return unlock, err
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 // SupervisorOptions configures Run. Zero durations use the defaults.
@@ -92,7 +105,7 @@ func Run(ctx context.Context, opts SupervisorOptions) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create agentcity dir: %w", err)
 	}
-	unlock, err := lockFile(filepath.Join(dir, lockName), false)
+	unlock, err := lockDaemon(filepath.Join(dir, lockName))
 	if errors.Is(err, ErrLocked) {
 		return ErrAlreadyRunning
 	}
@@ -195,7 +208,12 @@ func (s *supervisor) sync(ctx context.Context) {
 	wanted := make(map[string]bool, len(list))
 	for _, c := range list {
 		wanted[c.Path] = true
-		if _, ok := s.tracked[c.Path]; !ok {
+		w, ok := s.tracked[c.Path]
+		if ok && w.city.Source != c.Source {
+			w.halt() // `init` or `up` made a discovered folder the user's own
+			ok = false
+		}
+		if !ok {
 			s.tracked[c.Path] = s.follow(ctx, c)
 		}
 	}
@@ -232,6 +250,20 @@ func (s *supervisor) failed(step, path string, err error) {
 	s.log.Warn("daemon.watch_error",
 		zap.String("event", "daemon.watch_error"),
 		zap.String("step", step), zap.String("path", path), zap.Error(err))
+}
+
+// failedCity reports a city's failure once, however often it is tried again.
+func (s *supervisor) failedCity(w *worker, step string, err error) {
+	// A missing file or folder is cheap to look for again and may soon be back.
+	if errors.Is(err, fs.ErrNotExist) {
+		w.failures = 0
+	} else {
+		w.failures++
+	}
+	if report := step + ": " + err.Error(); report != w.reported {
+		w.reported = report
+		s.failed(step, w.city.Path, err)
+	}
 }
 
 // viewID selects a city in the browser; it stays the same across restarts.
