@@ -236,3 +236,11 @@ jobs:
           tar -xzf agentcity_*_darwin_arm64.tar.gz agentcity
           otool -l agentcity | grep -A4 -E 'LC_UUID|LC_BUILD_VERSION'
           ./agentcity version
+
+  # Builds the production images and checks that the stack they make answers.
+  deploy-stack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and check the production stack
+        run: scripts/deploy/smoke-stack.sh
