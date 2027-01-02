@@ -35,6 +35,27 @@ describe("loadCity", () => {
     ]);
   });
 
+  // A file that moved folders keeps its id and leaves an empty lot behind.
+  it("keeps a file's size when its old lot has the same id", async () => {
+    const { fetch } = fakeServer();
+    vi.stubGlobal("fetch", async (input: string) => {
+      const res = await fetch(input);
+      if (!input.endsWith("after=b_1")) return res;
+      const page = (await res.json()) as { buildings: Record<string, object> };
+      page.buildings["b_1.0"] = {
+        ...page.buildings.b_2,
+        id: "b_1",
+        path: null,
+        lotStatus: "empty",
+        metrics: { loc: 0, bytes: 0, language: "", tier: "" },
+      };
+      return new Response(JSON.stringify(page));
+    });
+    const load = await loadCity(CITY_ID);
+    if (load.status !== "ok") throw new Error(load.status);
+    expect(load.city.bytes.b_1).toBe(1200);
+  });
+
   it("starts again when the city changes between pages", async () => {
     let changed = false;
     const { server, fetch } = fakeServer({

@@ -95,7 +95,8 @@ async function readOnce(base: string, signal?: AbortSignal): Promise<RemoteCity 
     if (page.version !== outline.version) return null;
     for (const building of Object.values(page.buildings)) {
       buildings.push(sceneBuilding(building));
-      bytes[building.id] = building.metrics.bytes;
+      // A moved file leaves an empty lot that has its id and no size.
+      if (building.lotStatus !== "empty") bytes[building.id] = building.metrics.bytes;
     }
     after = page.next;
   } while (after !== "");
