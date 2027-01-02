@@ -1,0 +1,76 @@
+package server
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"time"
+
+	"github.com/fortune710/agentcity/internal/city"
+)
+
+// Values of City.Visibility, City.Verification and Member.Role.
+const (
+	VisibilityPrivate        = "private"
+	VisibilityPublic         = "public"
+	VerificationSelfReported = "self_reported"
+	RoleEditor               = "editor"
+	RoleViewer               = "viewer"
+)
+
+// GitHubProfile is what GitHub says about a user.
+type GitHubProfile struct {
+	ID        int64
+	Username  string
+	AvatarURL string
+}
+
+// User is a person who signed in with GitHub.
+type User struct {
+	ID           string        `bson:"_id"`
+	GitHubID     int64         `bson:"githubId"`
+	Username     string        `bson:"username"`
+	AvatarURL    string        `bson:"avatarUrl"`
+	DeviceTokens []DeviceToken `bson:"deviceTokens"`
+	CreatedAt    time.Time     `bson:"createdAt"`
+	UpdatedAt    time.Time     `bson:"updatedAt"`
+}
+
+// DeviceToken is a signed-in device. Only a hash of its token is kept.
+type DeviceToken struct {
+	Hash      string    `bson:"hash"`
+	CreatedAt time.Time `bson:"createdAt"`
+}
+
+// Member is a teammate invited to a city.
+type Member struct {
+	UserID string `bson:"userId"`
+	Role   string `bson:"role"`
+}
+
+// City is a synced city. Its buildings are documents of their own, because a
+// large city would not fit in MongoDB's 16 MB document limit.
+type City struct {
+	ID            string          `bson:"_id"`
+	OwnerID       string          `bson:"ownerId"`
+	Name          string          `bson:"name"`
+	Repo          *string         `bson:"repo"`      // null without git
+	CommitSHA     *string         `bson:"commitSha"` // null without git
+	Visibility    string          `bson:"visibility"`
+	Verification  string          `bson:"verification"`
+	Members       []Member        `bson:"members"`
+	Grid          city.Grid       `bson:"grid"`
+	Districts     []city.District `bson:"districts"`
+	Overrides     city.Overrides  `bson:"overrides"`
+	LayoutHash    string          `bson:"layoutHash"`
+	Version       int64           `bson:"version"`
+	BuildingCount int             `bson:"buildingCount"`
+	CreatedAt     time.Time       `bson:"createdAt"`
+	UpdatedAt     time.Time       `bson:"updatedAt"`
+}
+
+// newID returns prefix followed by 96 random bits in hex.
+func newID(prefix string) string {
+	var b [12]byte
+	_, _ = rand.Read(b[:]) // documented never to fail on supported systems
+	return prefix + hex.EncodeToString(b[:])
+}
