@@ -3,11 +3,14 @@ package server
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.uber.org/zap"
 
+	"github.com/fortune710/agentcity/internal/city"
 	"github.com/fortune710/agentcity/internal/logging"
 	citysync "github.com/fortune710/agentcity/internal/sync"
 )
@@ -52,12 +55,30 @@ func limitsFrom(getenv func(string) string) (Limits, error) {
 	return l.withDefaults(), nil
 }
 
+// maxCityRecord bounds what of a city is kept in its own database record, which
+// MongoDB holds to 16 MB. The rest is left for members and the record's other
+// fields.
+const maxCityRecord = 8 << 20
+
+// recordSize is how much of the city's record next's layout takes.
+func recordSize(next citysync.Document) int {
+	raw, err := bson.Marshal(struct {
+		Districts map[string]city.District
+		Overrides city.Overrides
+	}{next.Districts, next.Overrides})
+	if err != nil {
+		return math.MaxInt
+	}
+	return len(raw)
+}
+
 // reasons says what each rule refuses. A rule's name is safe to log.
 var reasons = map[string]string{
 	"more_lines_than_bytes": "a file claims more lines than its size can hold",
 	"file_too_long":         "a file claims more lines than this server accepts",
 	"too_many_buildings":    "the city has more buildings than this server accepts",
 	"too_many_cities":       "you own as many cities as this server allows",
+	"city_too_large":        "the city's districts and overrides are larger than this server accepts",
 }
 
 // broken names the rule that next breaks, or "". The counts come from the
@@ -67,6 +88,9 @@ func (l Limits) broken(old, next citysync.Document) string {
 	// A city over a lowered limit can still change and shrink.
 	if n := len(next.Buildings); n > l.CityLots && n > len(old.Buildings) {
 		return "too_many_buildings"
+	}
+	if recordSize(next) > maxCityRecord {
+		return "city_too_large"
 	}
 	for _, b := range next.Buildings {
 		m := b.Metrics

@@ -72,3 +72,20 @@ func FuzzSanityValidateMetrics(f *testing.F) {
 		}
 	})
 }
+
+// A city's districts and overrides are kept in one database record.
+func TestTheCitysOwnRecordMustFitTheDatabase(t *testing.T) {
+	limits := Limits{}.withDefaults()
+	spare := func(n int) citysync.Document {
+		d := measured(1, 1)
+		d.Districts = map[string]city.District{"d_a": {ID: "d_a", SpareLots: make([]city.Bounds, n)}}
+		return d
+	}
+	assert.Empty(t, limits.broken(citysync.Document{}, spare(10_000)))
+	assert.Equal(t, "city_too_large", limits.broken(citysync.Document{}, spare(300_000)))
+	pinned := measured(1, 1)
+	for range 400_000 {
+		pinned.Overrides.PinnedBuildings = append(pinned.Overrides.PinnedBuildings, "b_0123456789abcdef")
+	}
+	assert.Equal(t, "city_too_large", limits.broken(spare(1), pinned))
+}
