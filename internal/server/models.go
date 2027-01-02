@@ -50,22 +50,29 @@ type Member struct {
 // City is a synced city. Its buildings are documents of their own, because a
 // large city would not fit in MongoDB's 16 MB document limit.
 type City struct {
-	ID            string          `bson:"_id"`
-	OwnerID       string          `bson:"ownerId"`
-	Name          string          `bson:"name"`
-	Repo          *string         `bson:"repo"`      // null without git
-	CommitSHA     *string         `bson:"commitSha"` // null without git
-	Visibility    string          `bson:"visibility"`
-	Verification  string          `bson:"verification"`
-	Members       []Member        `bson:"members"`
-	Grid          city.Grid       `bson:"grid"`
-	Districts     []city.District `bson:"districts"`
-	Overrides     city.Overrides  `bson:"overrides"`
-	LayoutHash    string          `bson:"layoutHash"`
-	Version       int64           `bson:"version"`
-	BuildingCount int             `bson:"buildingCount"`
-	CreatedAt     time.Time       `bson:"createdAt"`
-	UpdatedAt     time.Time       `bson:"updatedAt"`
+	ID            string         `bson:"_id"`
+	OwnerID       string         `bson:"ownerId"`
+	Name          string         `bson:"name"`
+	Repo          *string        `bson:"repo"`      // null without git
+	CommitSHA     *string        `bson:"commitSha"` // null without git
+	Visibility    string         `bson:"visibility"`
+	Verification  string         `bson:"verification"`
+	Members       []Member       `bson:"members"`
+	Grid          city.Grid      `bson:"grid"`
+	Districts     []District     `bson:"districts"`
+	Overrides     city.Overrides `bson:"overrides"`
+	LayoutHash    string         `bson:"layoutHash"`
+	MetricsHash   string         `bson:"metricsHash"`
+	Version       int64          `bson:"version"`
+	BuildingCount int            `bson:"buildingCount"`
+	CreatedAt     time.Time      `bson:"createdAt"`
+	UpdatedAt     time.Time      `bson:"updatedAt"`
+}
+
+// District is a district under its document key.
+type District struct {
+	Key      string        `bson:"key"`
+	District city.District `bson:"district"`
 }
 
 // BuildingMetrics are the counts for one file. No content is ever stored.

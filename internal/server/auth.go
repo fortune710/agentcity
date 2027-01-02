@@ -139,20 +139,26 @@ func forCity(d Deps, need access, next cityHandler) http.HandlerFunc {
 			return
 		}
 		if reason := refusal(city, user, need); reason != "" {
-			fields := []zap.Field{zap.String("event", "authz.denied"), zap.String("reason", reason)}
-			if user != nil {
-				fields = append(fields, zap.String("user_id", user.ID))
-			}
-			logging.FromContext(r.Context()).Warn("authz.denied", fields...)
-			if user == nil {
-				unauthorized(w)
-				return
-			}
-			writeError(w, http.StatusForbidden, "forbidden", "you may not do that with this city")
+			deny(w, r, user, reason)
 			return
 		}
 		next(w, r, city, user)
 	}
+}
+
+// deny answers a request that its sender may not make, for the reason that
+// refusal gave.
+func deny(w http.ResponseWriter, r *http.Request, u *User, reason string) {
+	fields := []zap.Field{zap.String("event", "authz.denied"), zap.String("reason", reason)}
+	if u != nil {
+		fields = append(fields, zap.String("user_id", u.ID))
+	}
+	logging.FromContext(r.Context()).Warn("authz.denied", fields...)
+	if u == nil {
+		unauthorized(w)
+		return
+	}
+	writeError(w, http.StatusForbidden, "forbidden", "you may not do that with this city")
 }
 
 func unauthorized(w http.ResponseWriter) {

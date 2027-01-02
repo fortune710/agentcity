@@ -93,7 +93,7 @@ func TestAPublicCityCanBeReadByAnyoneAndChangedByNoMore(t *testing.T) {
 	deps, _, _ := cityOf(VisibilityPublic)
 	rec := serve(NewHandler(deps), http.MethodGet, "/v1/cities/"+testCityID+"/head")
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.JSONEq(t, `{"cityId":"`+testCityID+`","version":3,"layoutHash":"abc","commitSha":null}`, rec.Body.String())
+	assert.JSONEq(t, `{"cityId":"`+testCityID+`","version":3,"layoutHash":"abc","metricsHash":"","commitSha":null}`, rec.Body.String())
 
 	city := &City{Visibility: VisibilityPublic, OwnerID: "usr_owner"}
 	assert.NotEmpty(t, refusal(city, nil, writeAccess))
