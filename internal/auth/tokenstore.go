@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/zalando/go-keyring"
@@ -59,8 +60,14 @@ func (s *TokenStore) Save(host string, c Credential) (Location, error) {
 		return "", fmt.Errorf("encode credential: %w", err)
 	}
 	if withDeadline(keychainWait, func() error { return keyring.Set(keychainService, host, string(raw)) }) == nil {
+		if err := s.mark(host, true); err != nil {
+			return "", err
+		}
 		// An older token must not stay behind in the file.
 		return InKeychain, s.edit(func(all map[string]Credential) { delete(all, host) })
+	}
+	if err := s.mark(host, false); err != nil {
+		return "", err
 	}
 	return InFile, s.edit(func(all map[string]Credential) { all[host] = c })
 }
@@ -84,6 +91,8 @@ func (s *TokenStore) Load(host string) (Credential, error) {
 	switch {
 	case errors.Is(err, keyring.ErrNotFound):
 		return Credential{}, ErrNoCredential
+	case err != nil && s.marked(host):
+		return Credential{}, locked(err)
 	case err != nil:
 		return Credential{}, fmt.Errorf("%w (keychain: %w)", ErrNoCredential, err)
 	}
@@ -96,9 +105,62 @@ func (s *TokenStore) Load(host string) (Credential, error) {
 
 // Delete forgets the credential for host.
 func (s *TokenStore) Delete(host string) error {
-	// Without a keychain there is nothing in it to delete.
-	_ = withDeadline(keychainWait, func() error { return keyring.Delete(keychainService, host) })
+	err := withDeadline(keychainWait, func() error { return keyring.Delete(keychainService, host) })
+	// Without a keychain there is nothing in it to delete, but one that holds
+	// the token and will not give it up is a failure.
+	if err != nil && !errors.Is(err, keyring.ErrNotFound) && s.marked(host) {
+		return locked(err)
+	}
+	if err := s.mark(host, false); err != nil {
+		return err
+	}
 	return s.edit(func(all map[string]Credential) { delete(all, host) })
+}
+
+func locked(err error) error {
+	return fmt.Errorf("the keychain holds this sign-in but cannot be used; unlock it and try again: %w", err)
+}
+
+// hostsPath lists the servers whose token is in the keychain. It holds no
+// secret, and tells a keychain that is locked from one that was never used.
+func (s *TokenStore) hostsPath() string { return filepath.Join(s.dir, "keychain.json") }
+
+func (s *TokenStore) hosts() []string {
+	var hosts []string
+	raw, err := os.ReadFile(s.hostsPath())
+	if err != nil || json.Unmarshal(raw, &hosts) != nil {
+		return nil
+	}
+	return hosts
+}
+
+func (s *TokenStore) marked(host string) bool { return slices.Contains(s.hosts(), host) }
+
+// mark records whether the keychain holds the token for host.
+func (s *TokenStore) mark(host string, in bool) error {
+	hosts := s.hosts()
+	if slices.Contains(hosts, host) == in {
+		return nil
+	}
+	if in {
+		hosts = append(hosts, host)
+	} else {
+		hosts = slices.DeleteFunc(hosts, func(h string) bool { return h == host })
+	}
+	if len(hosts) == 0 {
+		if err := os.Remove(s.hostsPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove %s: %w", s.hostsPath(), err)
+		}
+		return nil
+	}
+	raw, err := json.Marshal(hosts)
+	if err != nil {
+		return fmt.Errorf("encode %s: %w", s.hostsPath(), err)
+	}
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return fmt.Errorf("create %s: %w", s.dir, err)
+	}
+	return writePrivate(s.hostsPath(), raw)
 }
 
 func withDeadline(wait time.Duration, call func() error) error {

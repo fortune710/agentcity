@@ -157,3 +157,24 @@ func TestTheRealKeychain(t *testing.T) {
 	_, err = store.Load(host)
 	require.ErrorIs(t, err, ErrNoCredential)
 }
+
+func TestALockedKeychainIsNotTakenForSignedOut(t *testing.T) {
+	keyring.MockInit()
+	store := NewTokenStore(t.TempDir())
+	where, err := store.Save(host, signedIn)
+	require.NoError(t, err)
+	require.Equal(t, InKeychain, where)
+
+	keyring.MockInitWithError(errors.New("locked"))
+	_, err = store.Load(host)
+	require.ErrorContains(t, err, "unlock")
+	require.NotErrorIs(t, err, ErrNoCredential, "the token is still there, and still works")
+	require.ErrorContains(t, store.Delete(host), "unlock", "it was not forgotten")
+	_, err = store.Load(host)
+	require.NotErrorIs(t, err, ErrNoCredential)
+
+	// Where nothing was ever put in the keychain, its state says nothing.
+	_, err = store.Load("https://other.example.com")
+	require.ErrorIs(t, err, ErrNoCredential)
+	require.NoError(t, store.Delete("https://other.example.com"))
+}
