@@ -203,3 +203,8 @@ func TestSigningInIsLimitedMoreTightly(t *testing.T) {
 	assert.Equal(t, http.StatusTooManyRequests, rec.Code)
 	assert.Equal(t, []string{"signin:192.0.2.1"}, asked.keys)
 }
+
+func (a *accounts) AddWebSession(_ context.Context, _, hash string, expires time.Time) error {
+	a.hashes[hash] = expires.After(time.Now())
+	return a.err
+}

@@ -222,3 +222,36 @@ func TestAVersionCannotBeRecordedTwice(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "first", latest.LayoutHash)
 }
+
+func TestAWebSessionEndsByItself(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	user, err := store.UpsertGitHubUser(ctx, GitHubProfile{ID: 1, Username: "octocat"})
+	require.NoError(t, err)
+	signedIn := func(hash string) bool {
+		found, err := store.UserByTokenHash(ctx, hash)
+		if err != nil {
+			require.ErrorIs(t, err, ErrNotFound)
+			return false
+		}
+		return found.ID == user.ID
+	}
+	later := time.Now().Add(time.Hour)
+	require.NoError(t, store.AddDeviceToken(ctx, user.ID, "device"))
+	require.NoError(t, store.AddWebSession(ctx, user.ID, "browser", later))
+	require.NoError(t, store.AddWebSession(ctx, user.ID, "ended", time.Now().Add(-time.Second)))
+	assert.True(t, signedIn("browser"))
+	assert.False(t, signedIn("ended"))
+
+	require.NoError(t, store.RevokeDeviceToken(ctx, user.ID, "browser"))
+	assert.False(t, signedIn("browser"))
+	assert.True(t, signedIn("device"))
+
+	for i := range maxWebSessions + 1 {
+		require.NoError(t, store.AddWebSession(ctx, user.ID, fmt.Sprint("web", i), later))
+	}
+	assert.False(t, signedIn("web0"), "the oldest makes room")
+	assert.True(t, signedIn("web1"))
+	assert.True(t, signedIn("device"), "browsers do not push devices out")
+	require.ErrorIs(t, store.AddWebSession(ctx, "usr_nobody", "x", later), ErrNotFound)
+}

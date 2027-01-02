@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -27,6 +28,8 @@ type Config struct {
 	GitHubClientID     string // the OAuth app that people sign in with
 	GitHubClientSecret string
 	GitHubAPIURL       string
+	GitHubURL          string // where browsers sign in
+	PublicURL          string // the website's address, if there is one
 }
 
 // LoadConfig reads the environment. Errors name variables and never their values.
@@ -49,6 +52,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		GitHubClientID:     getenv("GITHUB_OAUTH_CLIENT_ID"),
 		GitHubClientSecret: getenv("GITHUB_OAUTH_CLIENT_SECRET"),
 		GitHubAPIURL:       or("GITHUB_API_URL", "https://api.github.com"),
+		GitHubURL:          or("GITHUB_WEB_URL", "https://github.com"),
 	}
 	var err error
 	if cfg.Port, err = Port(getenv); err != nil {
@@ -69,10 +73,42 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if cfg.Limits, err = limitsFrom(getenv); err != nil {
 		return Config{}, err
 	}
+	if cfg.PublicURL, err = publicURL(getenv); err != nil {
+		return Config{}, err
+	}
 	if cfg.GitHubClientID == "" || cfg.GitHubClientSecret == "" {
 		return Config{}, errors.New("GITHUB_OAUTH_CLIENT_ID and GITHUB_OAUTH_CLIENT_SECRET must both be set")
 	}
 	return cfg, nil
+}
+
+// publicURL is the website's origin: PUBLIC_URL, or https on SITE_ADDRESS. It
+// is written as browsers write an Origin header, which is compared with it.
+func publicURL(getenv func(string) string) (string, error) {
+	value := getenv("PUBLIC_URL")
+	if value == "" {
+		site := getenv("SITE_ADDRESS")
+		if site == "" {
+			return "", nil
+		}
+		value = "https://" + site
+	}
+	bad := errors.New("PUBLIC_URL (or SITE_ADDRESS) must name the website, such as https://city.example.com")
+	u, err := url.Parse(strings.TrimSuffix(value, "/"))
+	if err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return "", bad
+	}
+	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"
+	if u.Scheme != "https" && (u.Scheme != "http" || !local) {
+		return "", bad
+	}
+	host := strings.ToLower(u.Host)
+	if u.Scheme == "https" {
+		host = strings.TrimSuffix(host, ":443")
+	} else {
+		host = strings.TrimSuffix(host, ":80")
+	}
+	return u.Scheme + "://" + host, nil
 }
 
 // proxies reads a comma-separated list of addresses and networks.

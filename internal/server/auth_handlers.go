@@ -2,10 +2,9 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"net/http"
+	"time"
 
 	"go.uber.org/zap"
 
@@ -14,10 +13,11 @@ import (
 
 const sessionTokenSize = 32
 
-// Accounts keeps users and the devices they are signed in on.
+// Accounts keeps users and the devices and browsers they are signed in on.
 type Accounts interface {
 	UpsertGitHubUser(ctx context.Context, p GitHubProfile) (*User, error)
 	AddDeviceToken(ctx context.Context, userID, hash string) error
+	AddWebSession(ctx context.Context, userID, hash string, expires time.Time) error
 	RevokeDeviceToken(ctx context.Context, userID, hash string) error
 }
 
@@ -52,9 +52,7 @@ func exchange(d Deps) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "GitHub does not accept that sign-in")
 			return
 		case err != nil:
-			logging.FromContext(r.Context()).Error("server.request_failed",
-				zap.String("event", "server.request_failed"), zap.Error(err))
-			writeError(w, http.StatusBadGateway, "github_unavailable", "GitHub could not be reached")
+			githubUnavailable(w, r, err)
 			return
 		}
 		user, err := d.Accounts.UpsertGitHubUser(r.Context(), profile)
@@ -62,9 +60,7 @@ func exchange(d Deps) http.HandlerFunc {
 			serverError(w, r, err)
 			return
 		}
-		random := make([]byte, sessionTokenSize)
-		_, _ = rand.Read(random) // documented never to fail on supported systems
-		token := base64.RawURLEncoding.EncodeToString(random)
+		token := newSessionToken()
 		if err := d.Accounts.AddDeviceToken(r.Context(), user.ID, HashToken(d.SessionSecret, token)); err != nil {
 			serverError(w, r, err)
 			return
@@ -79,20 +75,29 @@ func exchange(d Deps) http.HandlerFunc {
 	}
 }
 
-// signOut revokes the token it was called with, and no other.
+// signOut revokes the token or cookie it was called with, and no other.
 func signOut(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, err := d.signedIn(r)
-		switch {
-		case errors.Is(err, errBadToken) || (err == nil && user == nil):
-			unauthorized(w)
+		if err != nil {
+			failSignIn(w, r, err)
 			return
-		case err != nil:
-			serverError(w, r, err)
+		}
+		token, inHeader := bearerToken(r) // signedIn has accepted it
+		if !inHeader {
+			if token = d.cookieValue(r, sessionCookie); token != "" {
+				d.setCookie(w, sessionCookie, "", -time.Second)
+			}
+		}
+		switch {
+		case user == nil && token != "" && !inHeader:
+			w.WriteHeader(http.StatusNoContent) // the session had already ended
+			return
+		case user == nil:
+			unauthorized(w)
 			return
 		}
 		infoOf(r.Context()).userID = user.ID
-		token, _ := bearerToken(r) // signedIn has accepted it
 		if err := d.Accounts.RevokeDeviceToken(r.Context(), user.ID, HashToken(d.SessionSecret, token)); err != nil {
 			serverError(w, r, err)
 			return
@@ -101,4 +106,11 @@ func signOut(d Deps) http.HandlerFunc {
 			zap.String("event", "auth.token_revoked"), zap.String("user_id", user.ID))
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// githubUnavailable logs why GitHub could not be asked.
+func githubUnavailable(w http.ResponseWriter, r *http.Request, err error) {
+	logging.FromContext(r.Context()).Error("server.request_failed",
+		zap.String("event", "server.request_failed"), zap.Error(err))
+	writeError(w, http.StatusBadGateway, "github_unavailable", "GitHub could not be reached")
 }

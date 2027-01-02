@@ -31,6 +31,7 @@ type User struct {
 	Username     string        `bson:"username"`
 	AvatarURL    string        `bson:"avatarUrl"`
 	DeviceTokens []DeviceToken `bson:"deviceTokens"`
+	WebSessions  []WebSession  `bson:"webSessions,omitempty"`
 	CreatedAt    time.Time     `bson:"createdAt"`
 	UpdatedAt    time.Time     `bson:"updatedAt"`
 }
@@ -39,6 +40,12 @@ type User struct {
 type DeviceToken struct {
 	Hash      string    `bson:"hash"`
 	CreatedAt time.Time `bson:"createdAt"`
+}
+
+// WebSession is a signed-in browser. Unlike a device, it ends by itself.
+type WebSession struct {
+	Hash      string    `bson:"hash"`
+	ExpiresAt time.Time `bson:"expiresAt"`
 }
 
 // Member is a teammate invited to a city.

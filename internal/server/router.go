@@ -38,6 +38,10 @@ type Deps struct {
 	Accounts       Accounts
 	GitHub         TokenChecker
 	GitHubClientID string
+	// PublicURL is the website's address, without which nobody can sign in on
+	// it. Web signs them in.
+	PublicURL string
+	Web       WebSignIn
 	// SignIns bounds exchanges more tightly than other requests, if set.
 	SignIns Limiter
 	// Limits bound what is synced; Writes and CityWrites, if set, how often by
@@ -63,17 +67,21 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /healthz", healthz(d))
 	mux.HandleFunc("GET /v1/auth/github/config", signInConfig(d))
 	mux.HandleFunc("POST /v1/auth/github/exchange", exchange(d))
+	mux.HandleFunc("GET /v1/auth/github/login", webSignIn(d))
+	mux.HandleFunc("GET "+callbackPath, webCallback(d))
+	mux.HandleFunc("GET /v1/auth/me", whoAmI(d))
 	mux.HandleFunc("POST /v1/auth/logout", signOut(d))
 	mux.HandleFunc("POST /v1/cities", createCity(d))
 	mux.HandleFunc("GET /v1/cities/{id}/head", forCity(d, readAccess, cityHead))
 	mux.HandleFunc("GET /v1/cities/{id}", forCity(d, readAccess, getCity(d)))
 	mux.HandleFunc("PATCH /v1/cities/{id}", forCity(d, writeAccess, patchCity(d)))
-	missing := func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
-	}
-	mux.HandleFunc("/v1/", missing)
-	mux.HandleFunc("/", missing)
+	mux.HandleFunc("/v1/", noSuchEndpoint)
+	mux.HandleFunc("/", noSuchEndpoint)
 	return instrument(d.Log, limited{ServeMux: mux, limiter: d.Limiter, proxies: d.TrustedProxies, warn: new(sync.Once)})
+}
+
+func noSuchEndpoint(w http.ResponseWriter, _ *http.Request) {
+	writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
 }
 
 // cityHead lets a client see whether it has the latest version of a city.

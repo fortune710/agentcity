@@ -69,6 +69,10 @@ func Run(ctx context.Context, cfg Config, log *zap.Logger) error {
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
+	app := &GitHubApp{
+		ClientID: cfg.GitHubClientID, ClientSecret: cfg.GitHubClientSecret,
+		APIURL: cfg.GitHubAPIURL, WebURL: cfg.GitHubURL,
+	}
 	return serveUntil(ctx, log, listener, NewHandler(Deps{
 		Log: log, Mongo: store, Redis: redisPinger{cache}, Users: store, Cities: store, Sync: store,
 		Limiter:       redisLimiter{client: cache, limit: requestsPerWindow, window: requestWindow},
@@ -78,9 +82,7 @@ func Run(ctx context.Context, cfg Config, log *zap.Logger) error {
 		Limits:     cfg.Limits,
 		Writes:     redisLimiter{client: cache, limit: int64(cfg.Limits.UserWrites), window: requestWindow},
 		CityWrites: redisLimiter{client: cache, limit: int64(cfg.Limits.CityWrites), window: requestWindow},
-		GitHub: &GitHubApp{
-			ClientID: cfg.GitHubClientID, ClientSecret: cfg.GitHubClientSecret, APIURL: cfg.GitHubAPIURL,
-		},
+		GitHub:     app, Web: app, PublicURL: cfg.PublicURL,
 	}))
 }
 
