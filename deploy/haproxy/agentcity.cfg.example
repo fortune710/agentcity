@@ -7,8 +7,10 @@
 # Replace city.example.com with the value of the SITE_ADDRESS secret. The
 # loopback ports match compose.production.yaml.
 #
-# Keep `send-proxy-v2` on both backends: it tells Caddy the visitor's address.
-# Without it every visitor looks the same and shares one rate limit.
+# Keep `send-proxy-v2` on the HTTPS backend: it tells Caddy the visitor's
+# address. Without it every visitor looks the same and shares one rate limit.
+# Do not add it to the HTTP backend: Caddy's redirect there does not read it and
+# answers 400, which also breaks certificate issuance.
 
 # ---- HTTP :80, routed by Host header (ACME HTTP-01 + HTTP->HTTPS redirect) ----
 frontend http_in
@@ -20,7 +22,7 @@ frontend http_in
 
 backend agentcity_http
     mode http
-    server agentcity 127.0.0.1:58080 send-proxy-v2
+    server agentcity 127.0.0.1:58080
 
 # ---- HTTPS :443, TLS passthrough routed by SNI (HAProxy never sees the cert) ----
 frontend https_in

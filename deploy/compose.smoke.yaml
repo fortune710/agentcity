@@ -1,6 +1,16 @@
 # Added by scripts/deploy/smoke-stack.sh: a throwaway MongoDB in place of the
-# managed one. Never used in production.
+# managed one, and a HAProxy in place of the host's, with the example routes.
+# Never used in production.
 services:
+  haproxy:
+    image: haproxy:3.0-alpine
+    # On the host's network, like the real one: it reaches the loopback ports.
+    network_mode: host
+    volumes:
+      - ${SMOKE_HAPROXY_CFG:?}:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      - caddy
+
   mongo:
     image: mongo:7
     networks:

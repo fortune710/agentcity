@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 env_file="$(mktemp)"
+haproxy_cfg="$(mktemp)"
 compose=(docker compose -p agentcity-smoke --env-file "$env_file"
   -f compose.production.yaml -f deploy/compose.smoke.yaml)
 
@@ -12,12 +13,21 @@ cleanup() {
   local status=$?
   if ((status != 0)); then "${compose[@]}" logs --tail 40 server caddy >&2 || true; fi
   "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
-  rm -f "$env_file"
+  rm -f "$env_file" "$haproxy_cfg"
   exit "$status"
 }
 trap cleanup EXIT
 
+# The example routes as a whole config, for "localhost" on unprivileged ports.
+{
+  printf 'defaults\n    timeout connect 5s\n    timeout client 60s\n    timeout server 60s\n'
+  sed -e 's/city\.example\.com/localhost/g' -e 's/bind :80$/bind 127.0.0.1:10080/' \
+    -e 's/bind :443$/bind 127.0.0.1:10443/' deploy/haproxy/agentcity.cfg.example
+} >"$haproxy_cfg"
+chmod 644 "$haproxy_cfg"
+
 cat >"$env_file" <<ENV
+SMOKE_HAPROXY_CFG=$haproxy_cfg
 SITE_ADDRESS=localhost
 PUBLIC_URL=https://localhost:58443
 MONGODB_URI=mongodb://mongo:27017
@@ -35,6 +45,9 @@ expect() { # what, got, wanted
   echo "ok   $1"
 }
 
+expect "HTTPS through HAProxy" "$(status_of https://localhost:10443/healthz)" 200
+expect "HTTP through HAProxy redirects" \
+  "$(status_of -H 'Host: localhost' http://127.0.0.1:10080/)" 308
 expect "health through Caddy" "$(status_of https://localhost:58443/healthz)" 200
 expect "HTTP redirects to HTTPS" "$(status_of http://localhost:58080/)" 308
 expect "city page serves the web app" \
