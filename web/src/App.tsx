@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CityCanvas } from "./scene/CityCanvas";
-import { detectRendererBackend } from "./scene/renderer/detect";
+import { useDetectedRenderer } from "./scene/renderer/useDetectedRenderer";
 import type { RendererBackend } from "./scene/renderer/types";
 import { createBenchmarkSnapshot } from "./scene/webgl2/benchmarkFixture";
 import {
@@ -174,22 +174,6 @@ function useCityConnection(renderer: RendererBackend | null) {
   }, [store]);
 
   return { store, city, testOverrides, construction };
-}
-
-function useDetectedRenderer(): RendererBackend | null {
-  const [renderer, setRenderer] = useState<RendererBackend | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void detectRendererBackend().then((result) => {
-      if (!cancelled) setRenderer(result.renderer);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return renderer;
 }
 
 function AppHeader({ demo, renderer }: { demo: boolean; renderer: RendererBackend | null }) {
