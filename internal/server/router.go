@@ -32,6 +32,7 @@ type Deps struct {
 	Sync          SyncStore
 	Sharing       Sharing
 	Members       Members
+	Presence      *PresenceHub // without it there is no live presence
 	Limiter       Limiter
 	SessionSecret []byte
 	// TrustedProxies are believed about who they forward for.
@@ -82,6 +83,9 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/cities/{id}/members", forCity(d, ownerAccess, listMembers(d)))
 	mux.HandleFunc("POST /v1/cities/{id}/members", forCity(d, ownerAccess, inviteMember(d)))
 	mux.HandleFunc("DELETE /v1/cities/{id}/members/{userId}", forCity(d, ownerAccess, removeMember(d)))
+	if d.Presence != nil {
+		mux.HandleFunc("GET /v1/cities/{id}/ws", forCity(d, memberAccess, presence(d)))
+	}
 	mux.HandleFunc("/v1/", noSuchEndpoint)
 	mux.HandleFunc("/", noSuchEndpoint)
 	return instrument(d.Log, limited{ServeMux: mux, limiter: d.Limiter, proxies: d.TrustedProxies, warn: new(sync.Once)})
