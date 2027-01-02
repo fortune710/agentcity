@@ -33,8 +33,10 @@ func indexModels() map[string][]mongo.IndexModel {
 		usersCollection:     {unique(asc("githubId")), index(asc("deviceTokens.hash"))},
 		citiesCollection:    {index(asc("ownerId"))},
 		buildingsCollection: {unique(asc("cityId"), asc("buildingId"))},
-		metricsCollection:   {index(asc("cityId"), asc("commitSha"), asc("buildingId"))},
-		versionsCollection:  {index(asc("cityId"), bson.E{Key: "version", Value: -1})},
+		// One entry for each building and commit, and one of each version, even
+		// when two writers arrive together.
+		metricsCollection:  {unique(asc("cityId"), asc("commitSha"), asc("buildingId"))},
+		versionsCollection: {unique(asc("cityId"), bson.E{Key: "version", Value: -1})},
 	}
 }
 
