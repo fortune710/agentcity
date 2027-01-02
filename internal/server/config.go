@@ -4,11 +4,18 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
 
 const minSecretLen = 32
+
+var hostPattern = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)*$`)
+
+// numberPattern is a last label that makes a browser read a name as IPv4.
+var numberPattern = regexp.MustCompile(`^([0-9]+|0x[0-9a-f]*)$`)
 
 // Config is what the server reads from its environment.
 type Config struct {
@@ -27,6 +34,8 @@ type Config struct {
 	GitHubClientID     string // the OAuth app that people sign in with
 	GitHubClientSecret string
 	GitHubAPIURL       string
+	GitHubURL          string // where browsers sign in
+	PublicURL          string // the website's address, if there is one
 }
 
 // LoadConfig reads the environment. Errors name variables and never their values.
@@ -49,6 +58,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		GitHubClientID:     getenv("GITHUB_OAUTH_CLIENT_ID"),
 		GitHubClientSecret: getenv("GITHUB_OAUTH_CLIENT_SECRET"),
 		GitHubAPIURL:       or("GITHUB_API_URL", "https://api.github.com"),
+		GitHubURL:          or("GITHUB_WEB_URL", "https://github.com"),
 	}
 	var err error
 	if cfg.Port, err = Port(getenv); err != nil {
@@ -69,10 +79,67 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if cfg.Limits, err = limitsFrom(getenv); err != nil {
 		return Config{}, err
 	}
+	if cfg.PublicURL, err = publicURL(getenv); err != nil {
+		return Config{}, err
+	}
 	if cfg.GitHubClientID == "" || cfg.GitHubClientSecret == "" {
 		return Config{}, errors.New("GITHUB_OAUTH_CLIENT_ID and GITHUB_OAUTH_CLIENT_SECRET must both be set")
 	}
 	return cfg, nil
+}
+
+// publicURL is the website's origin: PUBLIC_URL, or https on SITE_ADDRESS. It
+// is written as browsers write an Origin header, which is compared with it.
+func publicURL(getenv func(string) string) (string, error) {
+	value := getenv("PUBLIC_URL")
+	if value == "" {
+		site := getenv("SITE_ADDRESS")
+		if site == "" {
+			return "", nil
+		}
+		value = "https://" + site
+	}
+	bad := errors.New("PUBLIC_URL (or SITE_ADDRESS) must name the website, such as https://city.example.com")
+	u, err := url.Parse(strings.TrimSuffix(value, "/"))
+	if err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return "", bad
+	}
+	host, ok := originHost(u.Hostname())
+	local := host == "localhost" || host == "127.0.0.1"
+	if !ok || (u.Scheme != "https" && (u.Scheme != "http" || !local)) {
+		return "", bad
+	}
+	if u.Port() != "" {
+		port, err := strconv.Atoi(u.Port())
+		if err != nil || port < 1 || port > 65535 {
+			return "", bad
+		}
+		if byDefault := map[string]int{"http": 80, "https": 443}; port != byDefault[u.Scheme] {
+			host += ":" + strconv.Itoa(port)
+		}
+	}
+	return u.Scheme + "://" + host, nil
+}
+
+// originHost writes a host as browsers do, or says that it cannot: a name in
+// another script has to be given in its punycode form.
+func originHost(host string) (string, bool) {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		switch {
+		case ip.Zone() != "" || ip.Is4In6():
+			return "", false
+		case ip.Is6():
+			return "[" + ip.String() + "]", true
+		}
+		return ip.String(), true
+	}
+	host = strings.ToLower(host)
+	labels := strings.Split(host, ".")
+	// A browser reads a name that ends in a number as an IPv4 address.
+	if numberPattern.MatchString(labels[len(labels)-1]) || !hostPattern.MatchString(host) {
+		return "", false
+	}
+	return host, true
 }
 
 // proxies reads a comma-separated list of addresses and networks.

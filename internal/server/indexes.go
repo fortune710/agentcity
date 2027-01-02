@@ -30,7 +30,7 @@ func indexModels() map[string][]mongo.IndexModel {
 	}
 	asc := func(name string) bson.E { return bson.E{Key: name, Value: 1} }
 	return map[string][]mongo.IndexModel{
-		usersCollection:     {unique(asc("githubId")), index(asc("deviceTokens.hash"))},
+		usersCollection:     {unique(asc("githubId")), index(asc("deviceTokens.hash")), index(asc("webSessions.hash"))},
 		citiesCollection:    {index(asc("ownerId"))},
 		buildingsCollection: {unique(asc("cityId"), asc("rev"), asc("buildingId"))},
 		// One entry for each building and commit, and one of each version, even

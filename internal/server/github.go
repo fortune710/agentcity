@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -32,6 +33,54 @@ type GitHubApp struct {
 	ClientID     string
 	ClientSecret string
 	APIURL       string
+	WebURL       string // where a browser signs in, and codes are exchanged
+}
+
+// AuthorizeURL is where a browser goes to sign in. No scope is asked for: only
+// who someone is.
+func (g *GitHubApp) AuthorizeURL(redirectURI, state string) string {
+	query := url.Values{"client_id": {g.ClientID}, "redirect_uri": {redirectURI}, "state": {state}}
+	return g.WebURL + "/login/oauth/authorize?" + query.Encode()
+}
+
+// ExchangeCode returns the access token for the code that a browser brought
+// back. ErrNotOurToken means that the code is not good.
+func (g *GitHubApp) ExchangeCode(ctx context.Context, code, redirectURI string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, githubTimeout)
+	defer cancel()
+	form := url.Values{
+		"client_id": {g.ClientID}, "client_secret": {g.ClientSecret}, "code": {code}, "redirect_uri": {redirectURI},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.WebURL+"/login/oauth/access_token",
+		strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", fmt.Errorf("exchange code: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("exchange code: %w", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("exchange code: GitHub answered %d", res.StatusCode)
+	}
+	var answer struct {
+		AccessToken string `json:"access_token"`
+		Error       string `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, maxGitHubAnswerBytes)).Decode(&answer); err != nil {
+		return "", fmt.Errorf("exchange code: %w", err)
+	}
+	switch {
+	case answer.Error == "bad_verification_code":
+		return "", ErrNotOurToken
+	case answer.AccessToken == "":
+		// The app is set up wrong: say how, for whoever runs the server.
+		return "", fmt.Errorf("exchange code: GitHub refused: %q", answer.Error)
+	}
+	return answer.AccessToken, nil
 }
 
 // CheckToken returns the user of a token that this app issued.

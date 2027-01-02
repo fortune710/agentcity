@@ -44,7 +44,9 @@ func (a *accounts) AddDeviceToken(_ context.Context, _, hash string) error {
 }
 
 func (a *accounts) RevokeDeviceToken(_ context.Context, _, hash string) error {
-	delete(a.hashes, hash)
+	if a.err == nil {
+		delete(a.hashes, hash)
+	}
 	return a.err
 }
 
@@ -202,4 +204,9 @@ func TestSigningInIsLimitedMoreTightly(t *testing.T) {
 	// Every attempt asks GitHub as our app, whose quota is shared by everyone.
 	assert.Equal(t, http.StatusTooManyRequests, rec.Code)
 	assert.Equal(t, []string{"signin:192.0.2.1"}, asked.keys)
+}
+
+func (a *accounts) AddWebSession(_ context.Context, _, hash string, expires time.Time) error {
+	a.hashes[hash] = expires.After(time.Now())
+	return a.err
 }

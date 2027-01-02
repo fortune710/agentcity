@@ -21,6 +21,7 @@ const maxTokenLen = 256
 var (
 	cityIDPattern = regexp.MustCompile(`^cty_[0-9a-f]{24}$`)
 	errBadToken   = errors.New("the session token is not valid")
+	errCrossSite  = errors.New("the request came from another site")
 )
 
 // Users finds who a session token belongs to.
@@ -41,11 +42,13 @@ func HashToken(secret []byte, token string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// signedIn returns who sent r: nil without an Authorization header, and
-// errBadToken when the header does not carry a token of a signed-in device.
+// signedIn returns who sent r, from its Authorization header or else its
+// session cookie: nil without either, errBadToken when the header does not
+// carry a token of a signed-in device, and errCrossSite when the cookie came
+// with a change that another site asked for.
 func (d Deps) signedIn(r *http.Request) (*User, error) {
 	if r.Header.Get("Authorization") == "" {
-		return nil, nil
+		return d.visitor(r)
 	}
 	token, ok := bearerToken(r)
 	if !ok {
@@ -56,6 +59,37 @@ func (d Deps) signedIn(r *http.Request) (*User, error) {
 		return nil, errBadToken
 	}
 	return user, err
+}
+
+// visitor is whose session cookie r carries. A session that has ended leaves
+// an anonymous visitor, who may still see public cities.
+func (d Deps) visitor(r *http.Request) (*User, error) {
+	token := d.cookieValue(r, sessionCookie)
+	if token == "" {
+		return nil, nil
+	}
+	// A browser adds cookies to requests that other sites make, and names the
+	// site that makes a change.
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("Origin") != d.PublicURL {
+		return nil, errCrossSite
+	}
+	user, err := d.Users.UserByTokenHash(r.Context(), HashToken(d.SessionSecret, token))
+	if errors.Is(err, ErrNotFound) && user == nil {
+		return nil, nil
+	}
+	return user, err
+}
+
+// failSignIn answers a request whose sender could not be told.
+func failSignIn(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, errBadToken):
+		unauthorized(w)
+	case errors.Is(err, errCrossSite):
+		writeError(w, http.StatusForbidden, "cross_site", "that request did not come from this site")
+	default:
+		serverError(w, r, err)
+	}
 }
 
 func bearerToken(r *http.Request) (string, bool) {
@@ -113,11 +147,8 @@ func forCity(d Deps, need access, next cityHandler) http.HandlerFunc {
 		info := infoOf(r.Context())
 		user, err := d.signedIn(r)
 		switch {
-		case errors.Is(err, errBadToken):
-			unauthorized(w)
-			return
 		case err != nil:
-			serverError(w, r, err)
+			failSignIn(w, r, err)
 			return
 		case user != nil:
 			info.userID = user.ID

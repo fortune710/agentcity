@@ -47,11 +47,11 @@ func createCity(d Deps) http.HandlerFunc {
 		start := time.Now()
 		user, err := d.signedIn(r)
 		switch {
-		case errors.Is(err, errBadToken) || (err == nil && user == nil):
-			unauthorized(w)
-			return
 		case err != nil:
-			serverError(w, r, err)
+			failSignIn(w, r, err)
+			return
+		case user == nil:
+			unauthorized(w)
 			return
 		}
 		infoOf(r.Context()).userID = user.ID

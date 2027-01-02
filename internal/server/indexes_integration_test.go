@@ -27,7 +27,7 @@ func TestEnsureIndexesCreatesEveryCollectionAndIndex(t *testing.T) {
 		return keys
 	}
 	want := map[string][]index{
-		"users":         {{asc("githubId"), true}, {asc("deviceTokens.hash"), false}},
+		"users":         {{asc("githubId"), true}, {asc("deviceTokens.hash"), false}, {asc("webSessions.hash"), false}},
 		"cities":        {{asc("ownerId"), false}},
 		"buildings":     {{asc("cityId", "rev", "buildingId"), true}},
 		"metrics":       {{asc("cityId", "commitSha", "buildingId"), true}, {asc("cityId", "buildingId", "recordedAt"), false}},

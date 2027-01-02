@@ -1,6 +1,7 @@
 package server
 
 import (
+	"maps"
 	"net/netip"
 	"strings"
 	"testing"
@@ -25,6 +26,7 @@ func TestLoadConfig(t *testing.T) {
 		Port: 8080, MongoURI: "mongodb://db", MongoDatabase: "agentcity",
 		RedisURL: "redis://cache:6379", LogLevel: "info", SessionSecret: secret, Limits: Limits{}.withDefaults(),
 		GitHubClientID: "id", GitHubClientSecret: "app-secret", GitHubAPIURL: "https://api.github.com",
+		GitHubURL: "https://github.com",
 	}, cfg)
 
 	full := map[string]string{
@@ -99,5 +101,44 @@ func TestLoadConfigNamesWhatIsWrong(t *testing.T) {
 		_, err := LoadConfig(getenv(vars))
 		require.ErrorContains(t, err, name)
 		assert.NotContains(t, err.Error(), "secret")
+	}
+}
+
+func TestTheWebsiteAddress(t *testing.T) {
+	base := map[string]string{
+		"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache", "SESSION_TOKEN_SECRET": strings.Repeat("x", 32),
+		"GITHUB_OAUTH_CLIENT_ID": "id", "GITHUB_OAUTH_CLIENT_SECRET": "secret",
+	}
+	load := func(extra ...string) (Config, error) {
+		vars := maps.Clone(base)
+		for i := 0; i+1 < len(extra); i += 2 {
+			vars[extra[i]] = extra[i+1]
+		}
+		return LoadConfig(getenv(vars))
+	}
+	for _, c := range []struct{ vars, want []string }{
+		{nil, []string{""}},
+		{[]string{"SITE_ADDRESS", "city.example.com"}, []string{"https://city.example.com"}},
+		{[]string{"PUBLIC_URL", "http://localhost:8080/"}, []string{"http://localhost:8080"}},
+		{[]string{"PUBLIC_URL", "https://City.example.com:443"}, []string{"https://city.example.com"}},
+		{[]string{"PUBLIC_URL", "https://city.example.com:0443"}, []string{"https://city.example.com"}},
+		{[]string{"PUBLIC_URL", "https://city.example.com:08443"}, []string{"https://city.example.com:8443"}},
+		{[]string{"PUBLIC_URL", "http://127.0.0.1:080"}, []string{"http://127.0.0.1"}},
+		{[]string{"PUBLIC_URL", "https://[2001:DB8:0:0:0:0:0:1]:443"}, []string{"https://[2001:db8::1]"}},
+		{[]string{"PUBLIC_URL", "https://city.example.com:"}, []string{"https://city.example.com"}},
+	} {
+		cfg, err := load(c.vars...)
+		require.NoError(t, err)
+		assert.Equal(t, c.want[0], cfg.PublicURL, "%v", c.vars)
+		assert.Equal(t, "https://github.com", cfg.GitHubURL)
+	}
+	for _, bad := range []string{
+		"city.example.com", "ftp://city.example.com", "https://city.example.com/app", "https://u@x", "http://city.example.com",
+		"https://café.example.com", "https://city.example.com:0", "https://city.example.com:70000",
+		"https://[fe80::1%25eth0]", "https://a b.com", "https://%63ity.example.com",
+		"https://0x7f000001", "https://127.0.0.0x1", "https://city.example.0X",
+	} {
+		_, err := load("PUBLIC_URL", bad)
+		require.ErrorContains(t, err, "PUBLIC_URL", bad)
 	}
 }
