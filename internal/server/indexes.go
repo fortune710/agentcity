@@ -29,8 +29,10 @@ func indexModels() map[string][]mongo.IndexModel {
 		return model
 	}
 	asc := func(name string) bson.E { return bson.E{Key: name, Value: 1} }
+	byName := index(asc("username"))
+	byName.Options = options.Index().SetCollation(anyCase())
 	return map[string][]mongo.IndexModel{
-		usersCollection:     {unique(asc("githubId")), index(asc("deviceTokens.hash")), index(asc("webSessions.hash"))},
+		usersCollection:     {unique(asc("githubId")), index(asc("deviceTokens.hash")), index(asc("webSessions.hash")), byName},
 		citiesCollection:    {index(asc("ownerId"))},
 		buildingsCollection: {unique(asc("cityId"), asc("rev"), asc("buildingId"))},
 		// One entry for each building and commit, and one of each version, even
