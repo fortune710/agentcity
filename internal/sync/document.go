@@ -56,10 +56,23 @@ func NewDocument(c *city.City, metrics map[string]Metrics) Document {
 	for _, district := range districts {
 		d.Districts[keyFor(d.Districts, district.ID, district.Path, sharing[district.ID] == 1)] = district
 	}
-	// Two lots can share an id: a file that moves folders takes its id along and
-	// leaves an empty lot behind. The occupied one gets the plain key.
-	buildings := slices.Clone(c.Buildings)
-	slices.SortStableFunc(buildings, func(a, b city.Building) int {
+	for i, key := range lotKeys(c.Buildings) {
+		b := c.Buildings[i]
+		d.Buildings[key] = Building{Building: b, Metrics: metrics[deref(b.Path)]}
+	}
+	return d
+}
+
+// lotKeys names each lot, keys[i] naming buildings[i]. A file that moves folders
+// takes its id along and leaves an empty lot behind: the occupied one gets the
+// plain id, whatever the order in city.json.
+func lotKeys(buildings []city.Building) []string {
+	order := make([]int, len(buildings))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(i, j int) int {
+		a, b := buildings[i], buildings[j]
 		return cmp.Or(
 			cmp.Compare(boolInt(a.Path == nil), boolInt(b.Path == nil)),
 			cmp.Compare(deref(a.Path), deref(b.Path)),
@@ -73,15 +86,19 @@ func NewDocument(c *city.City, metrics map[string]Metrics) Document {
 			occupied[b.ID]++
 		}
 	}
-	for _, b := range buildings {
+	keys := make([]string, len(buildings))
+	taken := make(map[string]bool, len(buildings))
+	for _, i := range order {
+		b := buildings[i]
 		alone, identity := occupied[b.ID] == 1, deref(b.Path)
 		if b.Path == nil {
 			alone = occupied[b.ID] == 0
 			identity = fmt.Sprintf("%v,%v,%s", b.Pos.X, b.Pos.Z, b.PreviousPath)
 		}
-		d.Buildings[keyFor(d.Buildings, b.ID, identity, alone)] = Building{Building: b, Metrics: metrics[deref(b.Path)]}
+		keys[i] = keyFor(taken, b.ID, identity, alone)
+		taken[keys[i]] = true
 	}
-	return d
+	return keys
 }
 
 // keyFor names an item of the document by its id. Ids are short, so two can

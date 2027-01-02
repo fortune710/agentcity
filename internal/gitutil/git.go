@@ -1,11 +1,15 @@
 package gitutil
 
 import (
+	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -114,4 +118,91 @@ func DiffRenames(root string) (map[string]string, error) {
 		i += 2
 	}
 	return renames, nil
+}
+
+// Head returns the commit checked out in root, or "" before the first commit.
+func Head(root string) (string, error) {
+	out, err := command(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}").Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("git rev-parse: %w", err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// RemoteURL returns the address of origin as configured, or "". It can hold
+// credentials.
+func RemoteURL(root string) string {
+	out, _ := command(root, "config", "--get", "remote.origin.url").Output() // none is not a failure
+	return strings.TrimSpace(string(out))
+}
+
+// ReadCommitted calls fn with the content that commit has for each path in want
+// that is a file of at most maxBytes. Links are not followed.
+func ReadCommitted(root, commit string, want map[string]bool, maxBytes int64, fn func(string, []byte)) error {
+	tree, err := command(root, "ls-tree", "-r", "-z", "--full-tree", commit).Output()
+	if err != nil {
+		return fmt.Errorf("git ls-tree: %w", err)
+	}
+	var paths []string
+	var ids bytes.Buffer
+	for _, entry := range strings.Split(string(tree), "\x00") {
+		meta, path, _ := strings.Cut(entry, "\t")
+		fields := strings.Fields(meta) // mode, type, id
+		if len(fields) == 3 && fields[1] == "blob" && fields[0] != "120000" && want[path] {
+			paths = append(paths, path)
+			ids.WriteString(fields[2] + "\n")
+		}
+	}
+	cmd := command(root, "cat-file", "--batch")
+	cmd.Stdin = &ids
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("git cat-file: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("git cat-file: %w", err)
+	}
+	if err := readBlobs(bufio.NewReader(out), paths, maxBytes, fn); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return fmt.Errorf("git cat-file: %w", err)
+	}
+	if err := cmd.Wait(); err != nil {
+		return fmt.Errorf("git cat-file: %w", err)
+	}
+	return nil
+}
+
+// readBlobs reads what cat-file answers: "id type size", the content, a newline.
+func readBlobs(r *bufio.Reader, paths []string, maxBytes int64, fn func(string, []byte)) error {
+	for _, path := range paths {
+		header, err := r.ReadString('\n')
+		if err != nil {
+			return err
+		}
+		fields := strings.Fields(header)
+		if len(fields) != 3 {
+			return errors.New("an object is missing")
+		}
+		size, err := strconv.ParseInt(fields[2], 10, 64)
+		if err != nil || size < 0 {
+			return errors.New("unreadable answer")
+		}
+		if size > maxBytes {
+			if _, err := io.CopyN(io.Discard, r, size+1); err != nil {
+				return err
+			}
+			continue
+		}
+		content := make([]byte, size+1)
+		if _, err := io.ReadFull(r, content); err != nil {
+			return err
+		}
+		fn(path, content[:size])
+	}
+	return nil
 }
