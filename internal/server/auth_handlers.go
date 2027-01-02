@@ -85,16 +85,20 @@ func signOut(d Deps) http.HandlerFunc {
 		}
 		token, inHeader := bearerToken(r) // signedIn has accepted it
 		if !inHeader {
-			if token = d.cookieValue(r, sessionCookie); token != "" {
+			token = d.cookieValue(r, sessionCookie)
+		}
+		forget := func() {
+			if !inHeader {
 				d.setCookie(w, sessionCookie, "", -time.Second)
 			}
 		}
-		switch {
-		case user == nil && token != "" && !inHeader:
-			w.WriteHeader(http.StatusNoContent) // the session had already ended
-			return
-		case user == nil:
-			unauthorized(w)
+		if user == nil {
+			if inHeader || token == "" {
+				unauthorized(w)
+				return
+			}
+			forget() // the session had already ended
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		infoOf(r.Context()).userID = user.ID
@@ -102,6 +106,7 @@ func signOut(d Deps) http.HandlerFunc {
 			serverError(w, r, err)
 			return
 		}
+		forget() // only now: a browser that lost it could not try again
 		logging.FromContext(r.Context()).Info("auth.token_revoked",
 			zap.String("event", "auth.token_revoked"), zap.String("user_id", user.ID))
 		w.WriteHeader(http.StatusNoContent)

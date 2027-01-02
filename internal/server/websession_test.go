@@ -82,6 +82,8 @@ func begin(t *testing.T, h http.Handler, next string) (state, cookie string) {
 	c := cookieNamed(t, rec, "__Host-agentcity_oauth")
 	require.NotNil(t, c)
 	assert.True(t, c.HttpOnly && c.Secure && c.SameSite == http.SameSiteLaxMode)
+	assert.Equal(t, "/", c.Path) // what a __Host- cookie must say to be kept
+	assert.Empty(t, c.Domain)
 	return to.Query().Get("state"), c.Name + "=" + c.Value
 }
 
@@ -95,6 +97,8 @@ func signInOnTheWeb(t *testing.T, h http.Handler) string {
 	session := cookieNamed(t, rec, "__Host-agentcity_session")
 	require.NotNil(t, session)
 	assert.True(t, session.HttpOnly && session.Secure && session.SameSite == http.SameSiteLaxMode)
+	assert.Equal(t, "/", session.Path)
+	assert.Empty(t, session.Domain)
 	assert.Positive(t, session.MaxAge)
 	return session.Name + "=" + session.Value
 }
@@ -180,6 +184,16 @@ func TestAnotherSiteCannotUseTheSession(t *testing.T) {
 	// A token in a header is not something a browser adds by itself.
 	assert.Equal(t, http.StatusNoContent,
 		send(h, http.MethodPost, "/v1/auth/logout", "", as("owner-token")...).Code)
+}
+
+func TestASignOutThatFailsKeepsTheCookie(t *testing.T) {
+	deps, started := webDeps(VisibilityPrivate)
+	h := NewHandler(deps)
+	session := signInOnTheWeb(t, h)
+	started.err = errors.New("the database is down")
+	rec := send(h, http.MethodPost, "/v1/auth/logout", "", "Cookie", session, "Origin", site)
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	assert.Nil(t, cookieNamed(t, rec, "__Host-agentcity_session"), "to try again with")
 }
 
 func TestAnEndedSessionLeavesAnAnonymousReader(t *testing.T) {

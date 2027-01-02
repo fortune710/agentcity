@@ -121,6 +121,11 @@ func TestTheWebsiteAddress(t *testing.T) {
 		{[]string{"SITE_ADDRESS", "city.example.com"}, []string{"https://city.example.com"}},
 		{[]string{"PUBLIC_URL", "http://localhost:8080/"}, []string{"http://localhost:8080"}},
 		{[]string{"PUBLIC_URL", "https://City.example.com:443"}, []string{"https://city.example.com"}},
+		{[]string{"PUBLIC_URL", "https://city.example.com:0443"}, []string{"https://city.example.com"}},
+		{[]string{"PUBLIC_URL", "https://city.example.com:08443"}, []string{"https://city.example.com:8443"}},
+		{[]string{"PUBLIC_URL", "http://127.0.0.1:080"}, []string{"http://127.0.0.1"}},
+		{[]string{"PUBLIC_URL", "https://[2001:DB8:0:0:0:0:0:1]:443"}, []string{"https://[2001:db8::1]"}},
+		{[]string{"PUBLIC_URL", "https://city.example.com:"}, []string{"https://city.example.com"}},
 	} {
 		cfg, err := load(c.vars...)
 		require.NoError(t, err)
@@ -129,6 +134,8 @@ func TestTheWebsiteAddress(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"city.example.com", "ftp://city.example.com", "https://city.example.com/app", "https://u@x", "http://city.example.com",
+		"https://café.example.com", "https://city.example.com:0", "https://city.example.com:70000",
+		"https://[fe80::1%25eth0]", "https://a b.com", "https://%63ity.example.com",
 	} {
 		_, err := load("PUBLIC_URL", bad)
 		require.ErrorContains(t, err, "PUBLIC_URL", bad)

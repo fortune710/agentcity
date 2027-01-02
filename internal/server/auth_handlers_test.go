@@ -44,7 +44,9 @@ func (a *accounts) AddDeviceToken(_ context.Context, _, hash string) error {
 }
 
 func (a *accounts) RevokeDeviceToken(_ context.Context, _, hash string) error {
-	delete(a.hashes, hash)
+	if a.err == nil {
+		delete(a.hashes, hash)
+	}
 	return a.err
 }
 

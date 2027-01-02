@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
 
 const minSecretLen = 32
+
+var hostPattern = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)*$`)
 
 // Config is what the server reads from its environment.
 type Config struct {
@@ -98,17 +101,42 @@ func publicURL(getenv func(string) string) (string, error) {
 	if err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 		return "", bad
 	}
-	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"
-	if u.Scheme != "https" && (u.Scheme != "http" || !local) {
+	host, ok := originHost(u.Hostname())
+	local := host == "localhost" || host == "127.0.0.1"
+	if !ok || (u.Scheme != "https" && (u.Scheme != "http" || !local)) {
 		return "", bad
 	}
-	host := strings.ToLower(u.Host)
-	if u.Scheme == "https" {
-		host = strings.TrimSuffix(host, ":443")
-	} else {
-		host = strings.TrimSuffix(host, ":80")
+	if u.Port() != "" {
+		port, err := strconv.Atoi(u.Port())
+		if err != nil || port < 1 || port > 65535 {
+			return "", bad
+		}
+		if byDefault := map[string]int{"http": 80, "https": 443}; port != byDefault[u.Scheme] {
+			host += ":" + strconv.Itoa(port)
+		}
 	}
 	return u.Scheme + "://" + host, nil
+}
+
+// originHost writes a host as browsers do, or says that it cannot: a name in
+// another script has to be given in its punycode form.
+func originHost(host string) (string, bool) {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		switch {
+		case ip.Zone() != "" || ip.Is4In6():
+			return "", false
+		case ip.Is6():
+			return "[" + ip.String() + "]", true
+		}
+		return ip.String(), true
+	}
+	host = strings.ToLower(host)
+	labels := strings.Split(host, ".")
+	// A browser reads a name that ends in a number as an IPv4 address.
+	if _, err := strconv.Atoi(labels[len(labels)-1]); err == nil || !hostPattern.MatchString(host) {
+		return "", false
+	}
+	return host, true
 }
 
 // proxies reads a comma-separated list of addresses and networks.
