@@ -157,7 +157,10 @@ func unauthorized(w http.ResponseWriter) {
 
 // serverError logs why a request failed and tells the client only that it did.
 func serverError(w http.ResponseWriter, r *http.Request, err error) {
-	logging.FromContext(r.Context()).Error("server.request_failed",
-		zap.String("event", "server.request_failed"), zap.Error(err))
+	fields := []zap.Field{zap.String("event", "server.request_failed"), zap.Error(err)}
+	if userID := infoOf(r.Context()).userID; userID != "" {
+		fields = append(fields, zap.String("user_id", userID))
+	}
+	logging.FromContext(r.Context()).Error("server.request_failed", fields...)
 	writeError(w, http.StatusInternalServerError, "internal", "something went wrong")
 }
