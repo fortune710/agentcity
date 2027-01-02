@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -54,6 +55,29 @@ func TestHealthzReportsEachDependency(t *testing.T) {
 		assert.JSONEq(t, `{"status":"unavailable","failed":["`+name+`"]}`, rec.Body.String())
 		assert.Equal(t, 1, logs.FilterMessage("server.dependency_down").Len())
 	}
+}
+
+// hung answers only when its caller gives up.
+type hung struct{}
+
+func (hung) Ping(ctx context.Context) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// aware fails, as a real client does, once its context has ended.
+type aware struct{}
+
+func (aware) Ping(ctx context.Context) error { return ctx.Err() }
+
+func TestAHungDependencyDoesNotTakeTheOtherWithIt(t *testing.T) {
+	deps, _ := testDeps()
+	deps.Mongo, deps.Redis = hung{}, aware{}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	rec := httptest.NewRecorder()
+	NewHandler(deps).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil).WithContext(ctx))
+	assert.JSONEq(t, `{"status":"unavailable","failed":["mongodb"]}`, rec.Body.String())
 }
 
 func TestEveryRequestIsLoggedWithItsClient(t *testing.T) {

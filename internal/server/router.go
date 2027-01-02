@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sync"
 	"time"
 
 	"go.uber.org/zap"
@@ -42,12 +43,24 @@ func healthz(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), healthTimeout)
 		defer cancel()
-		var failed []string
-		for _, dep := range []struct {
+		deps := []struct {
 			name string
 			Pinger
-		}{{"mongodb", d.Mongo}, {"redis", d.Redis}} {
-			if err := dep.Ping(ctx); err != nil {
+		}{{"mongodb", d.Mongo}, {"redis", d.Redis}}
+		// Together, so that a hung one does not use up the other's time.
+		errs := make([]error, len(deps))
+		var wg sync.WaitGroup
+		for i, dep := range deps {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				errs[i] = dep.Ping(ctx)
+			}()
+		}
+		wg.Wait()
+		var failed []string
+		for i, dep := range deps {
+			if err := errs[i]; err != nil {
 				failed = append(failed, dep.name)
 				logging.FromContext(r.Context()).Error("server.dependency_down",
 					zap.String("event", "server.dependency_down"), zap.String("dependency", dep.name), zap.Error(err))
