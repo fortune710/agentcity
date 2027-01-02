@@ -72,7 +72,8 @@ On the VPS, `scripts/deploy/remote-deploy.sh`:
    `.env.production`.
 4. Runs `docker compose up -d --build --wait`, then checks Caddy's config, the
    server's health, and HTTPS on `127.0.0.1:58443`.
-5. Records the commit in `.git/agentcity-deployed-revision`.
+5. Records the commit in `.git/agentcity-deployed-revision`, then removes the
+   images this stack's build replaced. It never touches other projects' images.
 
 The runner then checks the public `/healthz` and the HTTP redirect through
 HAProxy.
@@ -84,8 +85,8 @@ agentcity login --host https://<hostname>
 agentcity sync
 ```
 
-City pages are at `https://<hostname>/c/<cityId>`. The home page `/` has no city
-of its own yet.
+City pages are at `https://<hostname>/c/<cityId>`. Any other page only says
+where city pages are.
 
 ## Operations
 
@@ -100,4 +101,6 @@ docker compose --env-file .env.production -f compose.production.yaml logs -f ser
 - **Certificates:** Caddy renews them and keeps them in the `caddy_data` volume.
   Do not delete that volume (`down -v`) in production.
 - **Session secret:** changing `SESSION_TOKEN_SECRET` signs everyone out.
+- **Disk:** each service keeps at most three 10 MB log files. Docker's build
+  cache is shared by every project on the host, so the deploy leaves it alone.
 - **Checking the stack locally:** `scripts/deploy/smoke-stack.sh`.

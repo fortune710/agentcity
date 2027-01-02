@@ -50,6 +50,10 @@ main() {
       "https://$site_address:58443/healthz"; then
       printf '%s\n' "$deploy_sha" >.git/agentcity-deployed-revision.next
       mv -f .git/agentcity-deployed-revision.next .git/agentcity-deployed-revision
+      # Each build leaves the images it replaced. Remove this stack's only:
+      # other projects share the host, so never prune without the filter.
+      docker image prune --force --filter label=com.docker.compose.project=agentcity >/dev/null ||
+        echo "Deployed, but old images could not be removed." >&2
       return 0
     fi
     sleep "${RETRY_SECONDS:-5}"
