@@ -1,10 +1,8 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
-import { cityIdFromPath } from "./lib/remoteCity";
-import { CityPage } from "./pages/CityPage";
 import { createQueryClient } from "./queries/queryClient";
+import { Root } from "./Root";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
 import "./styles.css";
 
@@ -13,15 +11,15 @@ if (!root) {
   throw new Error("root element missing");
 }
 
-// The only address with a page of its own is a synced city's.
-const cityId = cityIdFromPath(window.location.pathname);
+// Set when the app is built to be served by the sync server's site.
+const hosted = import.meta.env.VITE_AGENTCITY_HOSTED === "true";
 const queryClient = createQueryClient();
 
 createRoot(root).render(
   <StrictMode>
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        {cityId ? <CityPage cityId={cityId} /> : <App />}
+        <Root pathname={window.location.pathname} hosted={hosted} />
       </QueryClientProvider>
     </ErrorBoundary>
   </StrictMode>,

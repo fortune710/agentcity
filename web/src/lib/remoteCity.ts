@@ -19,7 +19,7 @@ export type CityLoad =
   { status: "ok"; city: RemoteCity } | { status: "denied"; code: Refusal } | { status: "error" };
 
 export function cityIdFromPath(pathname: string): string | null {
-  return /^\/c\/(cty_[0-9a-f]{24})$/.exec(pathname)?.[1] ?? null;
+  return /^\/c\/(cty_[0-9a-f]{24})\/?$/.exec(pathname)?.[1] ?? null;
 }
 
 export function signInHref(cityId: string): string {
