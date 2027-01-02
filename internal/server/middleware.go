@@ -83,6 +83,10 @@ func instrument(log *zap.Logger, next http.Handler) http.Handler {
 					zap.String("panic", fmt.Sprint(failure)), zap.Stack("stack"))
 				if rec.status == 0 {
 					writeError(rec, http.StatusInternalServerError, "internal", "something went wrong")
+				} else {
+					// Part of an answer has gone. Ending it normally would pass it off
+					// as the whole, so the connection is dropped instead.
+					defer panic(http.ErrAbortHandler)
 				}
 			}
 			logRequest(logging.FromContext(ctx), r.Method, route, rec.status, time.Since(start))

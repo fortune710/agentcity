@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -135,6 +136,24 @@ func TestAPanicBecomesA500AndIsLogged(t *testing.T) {
 	require.Equal(t, 1, logs.FilterMessage("server.panic").Len())
 	assert.Equal(t, int64(500), logs.FilterMessage("server.request_completed").All()[0].ContextMap()["status_code"])
 	assert.NotEmpty(t, logs.FilterMessage("inside").All()[0].ContextMap()["request_id"])
+}
+
+func TestAPanicHalfWayThroughAnAnswerBreaksItOff(t *testing.T) {
+	deps, logs := testDeps()
+	srv := httptest.NewServer(instrument(deps.Log, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"buildings":[`))
+		_ = http.NewResponseController(w).Flush()
+		panic("boom")
+	})))
+	defer srv.Close()
+	res, err := http.Get(srv.URL) // #nosec G107 -- local test server
+	require.NoError(t, err)
+	defer func() { _ = res.Body.Close() }()
+	_, err = io.ReadAll(res.Body)
+	require.Error(t, err, "a cut off answer must not look complete")
+	require.Eventually(t, func() bool { return logs.FilterMessage("server.request_completed").Len() == 1 },
+		time.Second, 10*time.Millisecond)
+	assert.Equal(t, 1, logs.FilterMessage("server.panic").Len())
 }
 
 func TestAnAbortedHandlerStaysAborted(t *testing.T) {
