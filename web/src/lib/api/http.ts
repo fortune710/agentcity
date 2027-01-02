@@ -6,3 +6,9 @@ export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> 
   if (!res.ok) throw new ApiError(res.status);
   return (await res.json()) as T;
 }
+
+/** A change to something on a server; the reply's body is not needed. */
+export async function send(url: string, init: RequestInit): Promise<void> {
+  const res = await fetch(url, init);
+  if (!res.ok) throw new ApiError(res.status);
+}
