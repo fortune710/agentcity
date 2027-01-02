@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderWithQuery } from "../test/renderWithQuery";
 import { LiveCitySwitcher } from "./CitySwitcher";
 
 const two = [
@@ -21,7 +22,7 @@ describe("LiveCitySwitcher", () => {
   it("selects the city in the address and opens another one", async () => {
     serveCities(two);
     const navigate = vi.fn();
-    render(<LiveCitySwitcher search="?renderer=webgl2&city=c_b" navigate={navigate} />);
+    renderWithQuery(<LiveCitySwitcher search="?renderer=webgl2&city=c_b" navigate={navigate} />);
 
     const select = await screen.findByRole("combobox");
     expect(select).toHaveValue("c_b");
@@ -31,7 +32,7 @@ describe("LiveCitySwitcher", () => {
 
   it("selects the first city when the address names none", async () => {
     serveCities(two);
-    render(<LiveCitySwitcher search="" navigate={vi.fn()} />);
+    renderWithQuery(<LiveCitySwitcher search="" navigate={vi.fn()} />);
     expect(await screen.findByRole("combobox")).toHaveValue("c_a");
   });
 
@@ -41,9 +42,9 @@ describe("LiveCitySwitcher", () => {
     ["something else than a list", { cities: two }, true],
   ])("shows nothing for %s", async (_, body, ok) => {
     const fetch = serveCities(body, ok);
-    const { container } = render(<LiveCitySwitcher search="" navigate={vi.fn()} />);
+    const { container } = renderWithQuery(<LiveCitySwitcher search="" navigate={vi.fn()} />);
     await waitFor(() => {
-      expect(fetch).toHaveBeenCalledWith("/api/cities");
+      expect(fetch).toHaveBeenCalledWith("/api/cities", expect.anything());
     });
     await Promise.resolve();
     expect(container).toBeEmptyDOMElement();
@@ -52,7 +53,7 @@ describe("LiveCitySwitcher", () => {
   it("shows nothing when the server cannot be reached", async () => {
     const fetch = vi.fn(() => Promise.reject(new TypeError("offline")));
     vi.stubGlobal("fetch", fetch);
-    const { container } = render(<LiveCitySwitcher search="" navigate={vi.fn()} />);
+    const { container } = renderWithQuery(<LiveCitySwitcher search="" navigate={vi.fn()} />);
     await waitFor(() => {
       expect(fetch).toHaveBeenCalled();
     });

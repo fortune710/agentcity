@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { preferencesQuery } from "../queries/localServer";
 import { logSettingsChanged } from "./clientLogger";
 import { TIMES_OF_DAY, WEATHERS, type TimeOfDay, type WeatherSetting } from "./weather";
 
@@ -62,38 +64,18 @@ function save(settings: Partial<VisualSettings>): void {
   }
 }
 
-/** Optional `~/.config/agentcity/config.yaml` defaults served by `agentcity up`. */
-async function fetchServerDefaults(): Promise<Partial<VisualSettings>> {
-  try {
-    const response = await fetch("/api/preferences");
-    return response.ok ? parseSettings(await response.json()) : {};
-  } catch {
-    return {};
-  }
-}
-
 /**
  * Local, cosmetic settings. Later layers win: built-in defaults, config file,
  * saved choices, URL query, then anything picked since the page loaded.
  */
 export function useVisualSettings(search: string) {
-  const [server, setServer] = useState<Partial<VisualSettings> | null>(null);
+  const server = useQuery(preferencesQuery);
   const [saved, setSaved] = useState(readSaved);
   const [picked, setPicked] = useState<Partial<VisualSettings>>({});
 
-  useEffect(() => {
-    let active = true;
-    void fetchServerDefaults().then((defaults) => {
-      if (active) setServer(defaults);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const settings: VisualSettings = {
     ...DEFAULT_SETTINGS,
-    ...server,
+    ...parseSettings(server.data),
     ...saved,
     ...parseSettings(Object.fromEntries(new URLSearchParams(search))),
     ...picked,
@@ -107,5 +89,5 @@ export function useVisualSettings(search: string) {
     void logSettingsChanged({ ...change });
   };
 
-  return { settings, ready: server !== null, update };
+  return { settings, ready: !server.isPending, update };
 }

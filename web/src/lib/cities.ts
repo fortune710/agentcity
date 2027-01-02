@@ -20,8 +20,3 @@ export function citySearch(search: string, id: string): string {
   query.set("city", id);
   return `?${query.toString()}`;
 }
-
-export async function fetchLiveCities(): Promise<CityOption[]> {
-  const response = await fetch("/api/cities");
-  return response.ok ? liveCities(await response.json()) : [];
-}
