@@ -62,8 +62,9 @@ type state struct {
 type Options struct {
 	DryRun  bool // say what would happen: write and send nothing
 	Refresh bool // lay the city out from its files first
-	// StateDir keeps what must not live in the folder, such as the lock that lets
-	// one sync of it run at a time. Without it nothing is locked.
+	// StateDir keeps what must not live in the folder: the lock that lets one
+	// sync of it run at a time, and the record that Synced reads. Without it
+	// there is neither.
 	StateDir string
 }
 
@@ -71,6 +72,7 @@ type Options struct {
 type run struct {
 	client *Client
 	root   string
+	state  string // Options.StateDir
 	dry    bool
 	folder *Folder
 	local  Document // the server's city with this folder's changes
@@ -96,7 +98,7 @@ func Sync(ctx context.Context, client *Client, root string, options Options) (Re
 	if err != nil {
 		return Result{}, err
 	}
-	r := &run{client: client, root: root, dry: options.DryRun, folder: folder, local: folder.Doc, start: time.Now()}
+	r := &run{client: client, root: root, state: options.StateDir, dry: options.DryRun, folder: folder, local: folder.Doc, start: time.Now()}
 	cover(&r.local)
 	r.result = Result{CityID: folder.City.CityID, Lots: len(folder.Doc.Buildings)}
 	sent := client.Uploaded
@@ -267,6 +269,12 @@ func (r *run) finish(shared Document, version int64, action Action) error {
 	}
 	if err := pathutil.WriteFileAtomic(r.statePath(), raw, 0o600); err != nil {
 		return fmt.Errorf("save sync notes: %w", err)
+	}
+	if r.state == "" {
+		return nil
+	}
+	if err := saveRecord(r.state, r.root, record{Server: r.client.Host, CityID: r.result.CityID}); err != nil {
+		return fmt.Errorf("record the sync: %w", err)
 	}
 	return nil
 }

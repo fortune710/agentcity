@@ -124,3 +124,28 @@ func TestAWaitingSyncStopsWhenToldTo(t *testing.T) {
 	_, err = Sync(ctx, client, root, Options{StateDir: state})
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
+
+// What a downloaded folder brings with it does not make it one the user shared.
+func TestSyncedNeedsThisMachinesOwnRecord(t *testing.T) {
+	_, client := newHub(t)
+	root, state := t.TempDir(), t.TempDir()
+	put(t, root, "a.go", "package a\n")
+	build(t, root)
+	assert.False(t, Synced(state, root, client.Host))
+
+	_, err := Sync(context.Background(), client, root, Options{StateDir: state, DryRun: true})
+	require.NoError(t, err)
+	assert.False(t, Synced(state, root, client.Host), "a dry run shares nothing")
+	_, err = Sync(context.Background(), client, root, Options{StateDir: state})
+	require.NoError(t, err)
+	assert.True(t, Synced(state, root, client.Host))
+	assert.False(t, Synced(state, root, "https://elsewhere.example"), "shared with one server only")
+	assert.False(t, Synced(t.TempDir(), root, client.Host))
+
+	// Another project now at the same path names another city, or none.
+	c, err := citybuild.Load(root)
+	require.NoError(t, err)
+	c.CityID = "cty_" + "ffffffffffffffffffffffff"
+	require.NoError(t, citybuild.Write(root, c))
+	assert.False(t, Synced(state, root, client.Host))
+}
