@@ -19,7 +19,7 @@ var (
 	languagePattern = regexp.MustCompile(`^[a-z0-9+#-]{0,32}$`)
 	lotIDPattern    = regexp.MustCompile(`^b_[A-Za-z0-9_-]{1,64}$`)
 	districtPattern = regexp.MustCompile(`^dst_[a-z0-9_]{1,512}$`)
-	keySuffix       = regexp.MustCompile(`\.[0-9]{1,7}$`)
+	keySuffix       = regexp.MustCompile(`\.[0-9a-f]{8}$`)
 )
 
 // Validate refuses a document that could not have come from a city. Its errors
@@ -74,23 +74,27 @@ func (b Building) validate(key string) error {
 	return nil
 }
 
+// validateOverrides holds the names an override refers to, which are ids and
+// folders, to the same rule as any path: nothing outside the city's folder.
 func validateOverrides(o city.Overrides) error {
-	texts := slices.Concat(o.PinnedBuildings, o.HiddenFolders)
+	names := slices.Concat(o.PinnedBuildings, o.HiddenFolders)
+	var texts []string
 	for key, l := range o.Landmarks {
-		texts = append(texts, key, l.Label, l.Style)
+		names = append(names, key)
+		texts = append(texts, l.Style)
+		if !plain(l.Label, maxText) {
+			return errors.New("a landmark label is too long or not printable")
+		}
 	}
 	for key, district := range o.Districts {
-		texts = append(texts, key, district.DisplayName, district.AccentColor)
+		names = append(names, key)
+		texts = append(texts, district.DisplayName, district.AccentColor)
 	}
-	for _, text := range texts {
-		if !plain(text, maxPath) {
-			return errors.New("an override holds text that is too long or not printable")
-		}
+	if slices.ContainsFunc(names, func(name string) bool { return !relative(name) }) {
+		return errors.New("an override names something outside the city's folder")
 	}
-	for _, l := range o.Landmarks {
-		if !plain(l.Label, maxText) {
-			return errors.New("a landmark label is too long")
-		}
+	if slices.ContainsFunc(texts, func(text string) bool { return !plain(text, maxPath) }) {
+		return errors.New("an override holds text that is too long or not printable")
 	}
 	return nil
 }

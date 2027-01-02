@@ -35,6 +35,8 @@ func TestNormalizeRemote(t *testing.T) {
 		"file:///home/me/repo", "https://github.com", "git@github.com:", "https:///org/repo",
 		"https://github.com/org/../../etc", "ext::sh -c id", "https://github.com/a b", "https://[::1]/org/repo",
 		"https://github.com/org/%zz",
+		"ssh://me@localhost/home/me/secret.git", "me@localhost:secret", "http://127.0.0.1:3000/org/repo",
+		"https://box.localhost/org/repo", "git://0.0.0.0/org/repo", "https://LOCALHOST./org/repo",
 	} {
 		assert.Nil(t, NormalizeRemote(raw), raw)
 	}

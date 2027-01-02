@@ -46,6 +46,16 @@ func TestValidate(t *testing.T) {
 			d.Districts["dst_core"] = x
 		},
 		"override text": func(d *Document) { d.Overrides.HiddenFolders = []string{"a\nb"} },
+		"hidden folder elsewhere": func(d *Document) {
+			d.Overrides.HiddenFolders = []string{"/home/alice/clients/etc/passwd"}
+		},
+		"pin elsewhere": func(d *Document) { d.Overrides.PinnedBuildings = []string{"../../.ssh"} },
+		"landmark elsewhere": func(d *Document) {
+			d.Overrides.Landmarks = map[string]city.LandmarkOverride{`C:\etc`: {}}
+		},
+		"district elsewhere": func(d *Document) {
+			d.Overrides.Districts = map[string]city.DistrictOverride{"/etc/passwd": {}}
+		},
 		"landmark": func(d *Document) {
 			d.Overrides.Landmarks = map[string]city.LandmarkOverride{"b_1": {Label: strings.Repeat("x", 300)}}
 		},

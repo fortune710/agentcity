@@ -1,6 +1,7 @@
 package citysync
 
 import (
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -51,7 +52,7 @@ func NormalizeRemote(raw string) *string {
 	}
 	host = strings.ToLower(host)
 	name, port, _ := strings.Cut(host, ":")
-	if !hostPattern.MatchString(name) || strings.Trim(port, "0123456789") != "" {
+	if !hostPattern.MatchString(name) || strings.Trim(port, "0123456789") != "" || thisMachine(name) {
 		return nil
 	}
 	for trimmed := ""; trimmed != repo; {
@@ -68,4 +69,13 @@ func NormalizeRemote(raw string) *string {
 		return nil
 	}
 	return &out
+}
+
+// thisMachine reports whether a host name is a way of saying "here".
+func thisMachine(name string) bool {
+	if name == "localhost" || strings.HasSuffix(name, ".localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(name)
+	return err == nil && (ip.IsLoopback() || ip.IsUnspecified())
 }

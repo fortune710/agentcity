@@ -50,7 +50,12 @@ func TestNewDocumentKeepsEveryLotEvenWhenIDsRepeat(t *testing.T) {
 	require.Len(t, doc.Buildings, 2)
 	assert.Equal(t, ptr("core/new.go"), doc.Buildings["b_1"].Path, "the occupied lot keeps the plain id")
 	assert.Equal(t, 3, doc.Buildings["b_1"].Metrics.LOC)
-	assert.Nil(t, doc.Buildings["b_1.2"].Path)
+	for key, b := range doc.Buildings {
+		if key != "b_1" {
+			assert.Regexp(t, `^b_1\.[0-9a-f]{8}$`, key)
+			assert.Nil(t, b.Path)
+		}
+	}
 	assert.Equal(t, doc, NewDocument(aCity(moved, empty), map[string]Metrics{"core/new.go": {LOC: 3}}),
 		"the order in city.json does not matter")
 
@@ -59,6 +64,31 @@ func TestNewDocumentKeepsEveryLotEvenWhenIDsRepeat(t *testing.T) {
 	assert.Len(t, NewDocument(twice, nil).Districts, 2)
 	assert.Empty(t, NewDocument(aCity(), nil).Buildings)
 	assert.Equal(t, "demo", doc.Name)
+}
+
+func TestLotKeysDoNotDependOnTheOtherLots(t *testing.T) {
+	// Ids are short, so two files can come to share one. A key that counted
+	// them would move to another file when one is added, and a merge would then
+	// pair different files.
+	m, z := lot("b_1", "m.go", 0, 0), lot("b_1", "z.go", 2, 0)
+	before := NewDocument(aCity(m, z), nil)
+	after := NewDocument(aCity(m, z, lot("b_1", "a.go", 4, 0)), nil)
+	require.Len(t, after.Buildings, 3)
+	for key, b := range before.Buildings {
+		assert.Equal(t, b.Path, after.Buildings[key].Path, key)
+	}
+	require.NoError(t, after.Validate())
+
+	// The same holds for folders whose names make the same district id.
+	shared := aCity()
+	shared.Districts = []city.District{{ID: "dst_a_b", Path: "a-b"}, {ID: "dst_a_b", Path: "a_b"}}
+	two := NewDocument(shared, nil)
+	shared.Districts = append(shared.Districts, city.District{ID: "dst_a_b", Path: "a.b"})
+	three := NewDocument(shared, nil)
+	for key, d := range two.Districts {
+		assert.Equal(t, d.Path, three.Districts[key].Path, key)
+	}
+	require.NoError(t, three.Validate())
 }
 
 func TestHashesTellLayoutFromMetrics(t *testing.T) {

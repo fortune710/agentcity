@@ -7,8 +7,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/fortune710/agentcity/internal/city"
@@ -49,8 +49,12 @@ func NewDocument(c *city.City, metrics map[string]Metrics) Document {
 	}
 	districts := slices.Clone(c.Districts)
 	slices.SortStableFunc(districts, func(a, b city.District) int { return strings.Compare(a.Path, b.Path) })
+	sharing := map[string]int{}
 	for _, district := range districts {
-		d.Districts[freeKey(d.Districts, district.ID)] = district
+		sharing[district.ID]++
+	}
+	for _, district := range districts {
+		d.Districts[keyFor(d.Districts, district.ID, district.Path, sharing[district.ID] == 1)] = district
 	}
 	// Two lots can share an id: a file that moves folders takes its id along and
 	// leaves an empty lot behind. The occupied one gets the plain key.
@@ -63,20 +67,35 @@ func NewDocument(c *city.City, metrics map[string]Metrics) Document {
 			cmp.Compare(a.PreviousPath, b.PreviousPath),
 		)
 	})
+	occupied := map[string]int{}
 	for _, b := range buildings {
-		d.Buildings[freeKey(d.Buildings, b.ID)] = Building{Building: b, Metrics: metrics[deref(b.Path)]}
+		if b.Path != nil {
+			occupied[b.ID]++
+		}
+	}
+	for _, b := range buildings {
+		alone, identity := occupied[b.ID] == 1, deref(b.Path)
+		if b.Path == nil {
+			alone = occupied[b.ID] == 0
+			identity = fmt.Sprintf("%v,%v,%s", b.Pos.X, b.Pos.Z, b.PreviousPath)
+		}
+		d.Buildings[keyFor(d.Buildings, b.ID, identity, alone)] = Building{Building: b, Metrics: metrics[deref(b.Path)]}
 	}
 	return d
 }
 
-// freeKey is id, or id.2 and so on when it is taken.
-func freeKey[V any](m map[string]V, id string) string {
+// keyFor names an item of the document by its id. Ids are short, so two can
+// come to share one: a file that moves folders takes its id along, and two
+// names can hash alike. Those take a suffix made from what the item is, so that
+// a key does not move to another item when something else is added.
+func keyFor[V any](taken map[string]V, id, identity string, alone bool) string {
 	key := id
-	for n := 2; ; n++ {
-		if _, taken := m[key]; !taken {
+	for n := 0; ; n++ {
+		if _, used := taken[key]; !used && (alone || n > 0) {
 			return key
 		}
-		key = id + "." + strconv.Itoa(n)
+		sum := sha256.Sum256([]byte(identity + strings.Repeat("+", n)))
+		key = id + "." + hex.EncodeToString(sum[:4])
 	}
 }
 
