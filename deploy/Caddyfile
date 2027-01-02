@@ -1,0 +1,42 @@
+{
+	servers {
+		# Behind the shared HAProxy only TCP 80/443 are forwarded; don't advertise
+		# HTTP/3 (UDP) that clients could never reach.
+		protocols h1 h2
+
+		# HAProxy passes TLS through, so it names the visitor in a PROXY header
+		# (send-proxy-v2). Only the host, through this network's gateway, is believed.
+		listener_wrappers {
+			proxy_protocol {
+				allow 172.31.58.0/24
+			}
+			tls
+		}
+	}
+}
+
+# SITE_ADDRESS: the public hostname (e.g. city.example.com). Caddy obtains and
+# renews its certificate; the HTTP-01 challenge arrives through HAProxy's port-80
+# route for this hostname, and HTTP is redirected to HTTPS.
+{$SITE_ADDRESS} {
+	encode gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+
+	# The sync server: REST, sign-in, presence sockets and health.
+	@server path /v1/* /healthz
+	handle @server {
+		reverse_proxy server:8080
+	}
+
+	# Everything else is the built web app (single-page app fallback).
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

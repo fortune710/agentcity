@@ -1,0 +1,11 @@
+# Only sources reach the image builds.
+.git
+.github
+.env
+.env.*
+!.env.example
+**/node_modules
+**/dist
+web/test-results
+web/playwright-report
+web/coverage

@@ -1,0 +1,36 @@
+# Example HAProxy routing for the shared VPS ingress.
+#
+# Keep this in the host's HAProxy configuration (outside every app's own
+# config), next to the routes for the other projects. Merge the marked lines
+# into the existing frontends/backends; do not copy this file over haproxy.cfg.
+#
+# Replace city.example.com with the value of the SITE_ADDRESS secret. The
+# loopback ports match compose.production.yaml.
+#
+# Keep `send-proxy-v2` on both backends: it tells Caddy the visitor's address.
+# Without it every visitor looks the same and shares one rate limit.
+
+# ---- HTTP :80, routed by Host header (ACME HTTP-01 + HTTP->HTTPS redirect) ----
+frontend http_in
+    bind :80
+    mode http
+    # ... existing hosts ...
+    acl host_agentcity hdr(host) -i city.example.com
+    use_backend agentcity_http if host_agentcity
+
+backend agentcity_http
+    mode http
+    server agentcity 127.0.0.1:58080 send-proxy-v2
+
+# ---- HTTPS :443, TLS passthrough routed by SNI (HAProxy never sees the cert) ----
+frontend https_in
+    bind :443
+    mode tcp
+    tcp-request inspect-delay 5s
+    tcp-request content accept if { req_ssl_hello_type 1 }
+    # ... existing SNI rules ...
+    use_backend agentcity_tls if { req_ssl_sni -i city.example.com }
+
+backend agentcity_tls
+    mode tcp
+    server agentcity 127.0.0.1:58443 send-proxy-v2

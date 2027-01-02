@@ -1,0 +1,19 @@
+# Added by scripts/deploy/smoke-stack.sh: a throwaway MongoDB in place of the
+# managed one. Never used in production.
+services:
+  mongo:
+    image: mongo:7
+    networks:
+      - edge
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+
+  server:
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
