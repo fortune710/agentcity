@@ -136,3 +136,94 @@ func TestMergeCountsAndDeletions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), `"b_3"`)
 }
+
+func everyLotIsPossible(t *testing.T, d Document) {
+	t.Helper()
+	require.NoError(t, d.Validate())
+	paths := map[string]string{}
+	for key, b := range d.Buildings {
+		assert.Equal(t, b.Path == nil, b.LotStatus == "empty", "%s is both or neither", key)
+		if b.Path != nil {
+			assert.Empty(t, paths[*b.Path], "%s and %s are the same file", key, paths[*b.Path])
+			paths[*b.Path] = key
+		}
+		found := false
+		for _, district := range d.Districts {
+			found = found || district.ID == b.DistrictID
+		}
+		assert.True(t, found, "%s stands in a district that is not there", key)
+	}
+}
+
+func TestMergeNeverStacksBuildings(t *testing.T) {
+	base := aDocument(lot("b_1", "core/a.go", 1, 1), lot("b_2", "core/b.go", 4, 1))
+	// Moved here, onto where the server has put something new.
+	local := change(t, base, "b_1", func(b *Building) { b.Pos = city.Pos{X: 7, Z: 1} })
+	remote := aDocument(lot("b_1", "core/a.go", 1, 1), lot("b_2", "core/b.go", 4, 1), lot("b_3", "core/c.go", 7, 1))
+	merged := Merge(base, local, remote)
+	assert.Equal(t, city.Pos{X: 7, Z: 1}, merged.Buildings["b_3"].Pos, "what was shared first stays")
+	noOverlaps(t, merged, "b_1", "b_2", "b_3")
+
+	// Grown here, over a neighbour.
+	local = change(t, base, "b_1", func(b *Building) { b.Footprint = city.Footprint{W: 4, D: 4} })
+	merged = Merge(base, local, remote)
+	assert.Equal(t, 4, merged.Buildings["b_1"].Footprint.W)
+	noOverlaps(t, merged, "b_1", "b_2", "b_3")
+
+	// A pinned building stays put and the other moves.
+	local = change(t, base, "b_1", func(b *Building) { b.Pos = city.Pos{X: 7, Z: 1} })
+	local.Overrides.PinnedBuildings = []string{"b_1"}
+	merged = Merge(base, local, remote)
+	assert.Equal(t, city.Pos{X: 7, Z: 1}, merged.Buildings["b_1"].Pos)
+	noOverlaps(t, merged, "b_1", "b_2", "b_3")
+}
+
+func TestAPinNobodyTouchedDoesNotUndoATeammate(t *testing.T) {
+	base := aDocument(lot("b_1", "core/a.go", 0, 0))
+	base.Overrides.PinnedBuildings = []string{"b_1"}
+	moved := change(t, base, "b_1", func(b *Building) { b.Pos = city.Pos{X: 7, Z: 7} })
+	assert.Equal(t, city.Pos{X: 7, Z: 7}, Merge(base, base, moved).Buildings["b_1"].Pos)
+	moved.Overrides.PinnedBuildings = nil // they unpinned it to move it
+	assert.Equal(t, city.Pos{X: 7, Z: 7}, Merge(base, base, moved).Buildings["b_1"].Pos)
+}
+
+func TestARenameAgainstADeleteIsStillAPossibleLot(t *testing.T) {
+	base := aDocument(lot("b_1", "core/a.go", 1, 1))
+	renamed := change(t, base, "b_1", func(b *Building) { b.Path, b.PreviousPath = ptr("core/new.go"), "core/a.go" })
+	deleted := change(t, base, "b_1", func(b *Building) {
+		b.Path, b.PreviousPath, b.LotStatus, b.Metrics = nil, "core/a.go", "empty", Metrics{}
+	})
+	for _, merged := range []Document{Merge(base, renamed, deleted), Merge(base, deleted, renamed)} {
+		everyLotIsPossible(t, merged)
+	}
+	assert.Equal(t, ptr("core/new.go"), Merge(base, renamed, deleted).Buildings["b_1"].Path)
+	assert.Equal(t, 10, Merge(base, renamed, deleted).Buildings["b_1"].Metrics.LOC)
+}
+
+func TestTheSameFileIsOneLot(t *testing.T) {
+	// Each machine first saw new.go with other contents, so gave it another id.
+	local := aDocument(lot("b_mine", "core/new.go", 9, 9))
+	local = change(t, local, "b_mine", func(b *Building) { b.Metrics.LOC = 99 })
+	local.Overrides.PinnedBuildings = []string{"b_mine"}
+	remote := aDocument(lot("b_theirs", "core/new.go", 1, 1))
+
+	merged := Merge(Document{}, local, remote)
+	require.Len(t, merged.Buildings, 1)
+	everyLotIsPossible(t, merged)
+	b := merged.Buildings["b_theirs"]
+	assert.Equal(t, 99, b.Metrics.LOC, "this machine just measured the file")
+	assert.Equal(t, []string{"b_theirs"}, merged.Overrides.PinnedBuildings, "the pin follows")
+	assert.Equal(t, city.Pos{X: 9, Z: 9}, b.Pos)
+	assert.Equal(t, "b_mine", local.Buildings["b_mine"].ID, "the inputs are left alone")
+}
+
+func TestNoBuildingLosesItsDistrict(t *testing.T) {
+	base := aDocument()
+	local := aDocument(lot("b_1", "core/a.go", 1, 1))
+	remote := aDocument(lot("b_2", "core/b.go", 1, 1))
+	delete(remote.Districts, "dst_core")
+	delete(remote.Buildings, "b_2")
+	merged := Merge(base, local, remote)
+	require.Len(t, merged.Buildings, 1)
+	everyLotIsPossible(t, merged)
+}
