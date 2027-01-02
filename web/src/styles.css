@@ -47,6 +47,28 @@ body,
   background: linear-gradient(180deg, rgba(220, 236, 248, 0.95), rgba(220, 236, 248, 0.55));
 }
 
+/* Beside the title: below it is where the HUD sits. */
+.brand {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 1.5rem;
+  align-items: center;
+}
+
+.brand > * {
+  grid-column: 1;
+}
+
+.brand .city-switcher {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  justify-self: start;
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
 .app h1 {
   margin: 0;
   font-size: clamp(2.5rem, 6vw, 4rem);

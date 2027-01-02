@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -106,11 +107,12 @@ func TestMultiCityListsCities(t *testing.T) {
 	res, err := http.Get(srv.URL() + "/api/cities")
 	require.NoError(t, err)
 	defer func() { _ = res.Body.Close() }()
-	var got []map[string]string
+	var got []map[string]any
 	require.NoError(t, json.NewDecoder(res.Body).Decode(&got))
-	assert.Equal(t, []map[string]string{
-		{"id": "a", "name": "alpha", "path": rootA},
-		{"id": "b", "name": "beta", "path": rootB},
+	// live: ?city= switches to it, which a single-city server cannot do.
+	assert.Equal(t, []map[string]any{
+		{"id": "a", "name": "alpha", "path": rootA, "live": true},
+		{"id": "b", "name": "beta", "path": rootB, "live": true},
 	}, got)
 }
 
@@ -209,4 +211,52 @@ func TestMultiServerWithoutCitiesHasNothingToShow(t *testing.T) {
 	require.NoError(t, res.Body.Close())
 	assert.Equal(t, http.StatusNotFound, res.StatusCode)
 	require.Error(t, srv.Broadcast(protocol.Envelope{Type: protocol.TypeBuildingUpdated}))
+}
+
+// A page on another site can point its own name at 127.0.0.1.
+func TestALoopbackServerAnswersOnlyToItsOwnNames(t *testing.T) {
+	srv := startServer(t, Options{Multi: true})
+	_, port, err := net.SplitHostPort(srv.Addr())
+	require.NoError(t, err)
+	get := func(host string) int {
+		req, err := http.NewRequest(http.MethodGet, srv.URL()+"/api/cities", nil)
+		require.NoError(t, err)
+		req.Host = host
+		res, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, res.Body.Close())
+		return res.StatusCode
+	}
+	for _, host := range []string{"127.0.0.1:" + port, "localhost:" + port, "LocalHost:" + port, "[::1]:" + port} {
+		assert.Equal(t, http.StatusOK, get(host), host)
+	}
+	for _, host := range []string{"evil.example:" + port, "127.0.0.1.nip.io:" + port, "localhost:1"} {
+		assert.Equal(t, http.StatusForbidden, get(host), host)
+	}
+}
+
+func TestPreviewsNeverShowSecretsOrFollowLinksOut(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	require.NoError(t, os.WriteFile(outside, []byte("private"), 0o600))
+	paths := []string{
+		"main.go", ".env", "deploy/.env.production", "tls/server.PEM", "id_ed25519", ".npmrc",
+		"prod.env", "Secrets.env", "secrets.toml", "secret.txt", "secrets", ".git-credentials", ".htpasswd",
+		"infra/terraform.tfstate", "infra/terraform.tfstate.backup",
+	}
+	for _, p := range paths {
+		full := filepath.Join(root, filepath.FromSlash(p))
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
+		require.NoError(t, os.WriteFile(full, []byte("hunter2"), 0o600))
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "link.go")); err == nil {
+		paths = append(paths, "link.go")
+	}
+	hub := NewHub(snapshotWith("x", paths...), root)
+	assert.Equal(t, "hunter2", hub.preview("b_x_main.go").Preview)
+	for _, p := range paths[1:] {
+		got := hub.preview("b_x_" + p).Preview
+		assert.NotContains(t, got, "hunter2", p)
+		assert.NotContains(t, got, "private", p)
+	}
 }

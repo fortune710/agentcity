@@ -18,6 +18,7 @@ import { logAnimQueue, logCrew } from "./state/clientLogger";
 import { useVisualSettings } from "./state/visualSettings";
 import { createWsStore, type WsEnvelope, type WsState } from "./state/wsStore";
 import { DemoMode } from "./ui/DemoMode";
+import { LiveCitySwitcher } from "./ui/CitySwitcher";
 import { DiffDrawer } from "./ui/DiffDrawer";
 import { isDemoQuery } from "./ui/demoQuery";
 import { Hud } from "./ui/Hud";
@@ -197,6 +198,12 @@ function AppHeader({ demo, renderer }: { demo: boolean; renderer: RendererBacken
     <header className="brand">
       <h1>AgentCity</h1>
       <p>Miniature Metropolis — {rendererLabel(renderer)}</p>
+      <LiveCitySwitcher
+        search={window.location.search}
+        navigate={(search) => {
+          window.location.search = search;
+        }}
+      />
     </header>
   );
 }
