@@ -3,6 +3,7 @@ package auth
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -124,11 +125,23 @@ func TestAKeychainThatNeverAnswersIsNotWaitedForForEver(t *testing.T) {
 	require.NoError(t, withDeadline(time.Second, func() error { return nil }))
 }
 
-// TestTheRealKeychain runs where the CI job says there is one.
+// TestTheRealKeychain runs where the CI job says there is one. The other tests
+// swap the keychain for a mock for as long as the process lives, so this one
+// runs in a process of its own.
 func TestTheRealKeychain(t *testing.T) {
 	if os.Getenv("AGENTCITY_REAL_KEYCHAIN") != "1" {
 		t.Skip("set AGENTCITY_REAL_KEYCHAIN=1 to use this machine's keychain")
 	}
+	if os.Getenv("AGENTCITY_KEYCHAIN_ALONE") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestTheRealKeychain$", "-test.v") // #nosec G204 -- this binary
+		cmd.Env = append(os.Environ(), "AGENTCITY_KEYCHAIN_ALONE=1")
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+		assert.Contains(t, string(out), "--- PASS: TestTheRealKeychain")
+		return
+	}
+	require.NoError(t, keyring.Set(keychainService, "probe", "probe"), "the keychain cannot be used")
+	require.NoError(t, keyring.Delete(keychainService, "probe"))
 	dir := t.TempDir()
 	store := NewTokenStore(dir)
 	host := "https://ci.invalid/" + filepath.Base(dir)
