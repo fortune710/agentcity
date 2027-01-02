@@ -33,7 +33,7 @@ func signInConfig(d Deps) http.HandlerFunc {
 // issued. The GitHub token is checked and then forgotten.
 func exchange(d Deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if d.SignIns != nil && throttled(w, r, d.SignIns, "signin:"+clientAddress(r, d.TrustedProxies)) {
+		if d.SignIns != nil && throttled(w, r, d.SignIns, "sign_in", "signin:"+clientAddress(r, d.TrustedProxies)) {
 			return
 		}
 		var body struct {

@@ -22,6 +22,7 @@ type Config struct {
 	SessionSecret string // keys the hashes of session tokens
 	// TrustedProxies may say who a request is from, in X-Forwarded-For.
 	TrustedProxies []netip.Prefix
+	Limits         Limits // what a user may store, and how often
 
 	GitHubClientID     string // the OAuth app that people sign in with
 	GitHubClientSecret string
@@ -63,6 +64,9 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("SESSION_TOKEN_SECRET must be at least %d characters", minSecretLen)
 	}
 	if cfg.TrustedProxies, err = proxies(getenv("TRUSTED_PROXIES")); err != nil {
+		return Config{}, err
+	}
+	if cfg.Limits, err = limitsFrom(getenv); err != nil {
 		return Config{}, err
 	}
 	if cfg.GitHubClientID == "" || cfg.GitHubClientSecret == "" {

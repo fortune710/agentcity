@@ -139,7 +139,7 @@ type limited struct {
 func (l limited) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/v1/") {
 		l.warnOfUnnamedProxy(r)
-		if throttled(w, r, l.limiter, clientAddress(r, l.proxies)) {
+		if throttled(w, r, l.limiter, "address", clientAddress(r, l.proxies)) {
 			return
 		}
 	}
@@ -147,7 +147,8 @@ func (l limited) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // throttled counts a request for key and, when it is one too many, answers it.
-func throttled(w http.ResponseWriter, r *http.Request, limiter Limiter, key string) bool {
+// scope says what kind of limit it is.
+func throttled(w http.ResponseWriter, r *http.Request, limiter Limiter, scope, key string) bool {
 	wait, err := limiter.Allow(r.Context(), key)
 	switch {
 	case err != nil: // better to serve than to be down with Redis
@@ -157,7 +158,7 @@ func throttled(w http.ResponseWriter, r *http.Request, limiter Limiter, key stri
 		seconds := int(math.Ceil(wait.Seconds()))
 		w.Header().Set("Retry-After", strconv.Itoa(seconds))
 		logging.FromContext(r.Context()).Info("ratelimit.throttled",
-			zap.String("event", "ratelimit.throttled"), zap.Int("retry_after_s", seconds))
+			zap.String("event", "ratelimit.throttled"), zap.String("scope", scope), zap.Int("retry_after_s", seconds))
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, try again later")
 		return true
 	}

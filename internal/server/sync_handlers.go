@@ -29,6 +29,7 @@ var documentBody = bodyLimit{sent: 4 << 20, decoded: 16 << 20}
 // SyncStore keeps synced cities.
 type SyncStore interface {
 	CreateCity(ctx context.Context, c *City) error
+	CountCities(ctx context.Context, ownerID string) (int, error)
 	LockCity(ctx context.Context, id string, version int64) (token string, err error)
 	UnlockCity(ctx context.Context, id, token string)
 	CommitCity(ctx context.Context, c *City, token string) error
@@ -54,6 +55,9 @@ func createCity(d Deps) http.HandlerFunc {
 			return
 		}
 		infoOf(r.Context()).userID = user.ID
+		if d.tooOften(w, r, user.ID, "") {
+			return
+		}
 		release, ok := d.admit(w, r, user)
 		if !ok {
 			return
@@ -66,6 +70,18 @@ func createCity(d Deps) http.HandlerFunc {
 		doc, err := parseDocument(raw)
 		if err != nil {
 			unprocessable(w, err)
+			return
+		}
+		owned, err := d.Sync.CountCities(r.Context(), user.ID)
+		if err != nil {
+			serverError(w, r, err)
+			return
+		}
+		rule := d.Limits.broken(citysync.Document{}, doc)
+		if rule == "" && owned >= d.Limits.UserCities {
+			rule = "too_many_cities"
+		}
+		if refused(w, r, user, rule) {
 			return
 		}
 		c := &City{ID: newID("cty_"), OwnerID: user.ID, Rev: newID("")}
@@ -113,6 +129,9 @@ func getCity(d Deps) cityHandler {
 func patchCity(d Deps) cityHandler {
 	return func(w http.ResponseWriter, r *http.Request, c *City, u *User) {
 		start := time.Now()
+		if d.tooOften(w, r, u.ID, c.ID) {
+			return
+		}
 		release, ok := d.admit(w, r, u)
 		if !ok {
 			return
@@ -178,6 +197,9 @@ func patchCity(d Deps) cityHandler {
 			return
 		case err != nil:
 			unprocessable(w, err)
+			return
+		}
+		if refused(w, r, u, d.Limits.broken(old, next)) {
 			return
 		}
 		// Sets from before the previous version are no longer read. Failing to
