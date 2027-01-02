@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEMO_CITY_SNAPSHOT } from "./scene/webgl2/sceneModel";
+import type { ReactElement } from "react";
 
 const sceneRecords = vi.hoisted(() => ({ snapshots: [] as unknown[] }));
 
@@ -44,6 +45,16 @@ vi.mock("./scene/WebGPUCanvas", () => ({
   ),
 }));
 
+/** Imported afresh each time: a test that resets the modules gets a new query library too. */
+async function render(ui: ReactElement) {
+  const { renderWithQuery } = await import("./test/renderWithQuery");
+  const { act } = await import("@testing-library/react");
+  const view = renderWithQuery(ui);
+  // Let the settings read land inside act, before a test takes over the timers.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+  return view;
+}
+
 class FakeSocket {
   static instances: FakeSocket[] = [];
   url: string;
@@ -83,7 +94,7 @@ describe("App city rendering", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 202 }));
 
     const { App } = await import("./App");
-    render(<App />);
+    await render(<App />);
 
     await waitFor(() => {
       expect(FakeSocket.instances.length).toBeGreaterThan(0);
@@ -121,7 +132,7 @@ describe("App city rendering", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 202 }));
     const { App } = await import("./App");
     const { act } = await import("@testing-library/react");
-    render(<App />);
+    await render(<App />);
     await waitFor(() => {
       expect(screen.getByTestId("webgl2-scene")).toBeInTheDocument();
     });
@@ -199,7 +210,7 @@ describe("App city rendering", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 202 }));
     const { App } = await import("./App");
     const { act } = await import("@testing-library/react");
-    render(<App />);
+    await render(<App />);
     await waitFor(() => {
       expect(screen.getByTestId("webgl2-scene")).toBeInTheDocument();
     });
@@ -239,7 +250,7 @@ describe("App city rendering", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 202 }));
     vi.resetModules();
     const { App } = await import("./App");
-    render(<App />);
+    await render(<App />);
     await waitFor(() => {
       expect(screen.getByTestId("webgl2-scene")).toHaveAttribute("data-buildings", "5000");
     });
@@ -257,7 +268,7 @@ describe("App city rendering", () => {
     });
     vi.resetModules();
     const { App } = await import("./App");
-    render(<App />);
+    await render(<App />);
     await waitFor(() => {
       expect(screen.getByTestId("renderer-badge")).toHaveTextContent("WebGPU");
     });
@@ -271,7 +282,7 @@ describe("App city rendering", () => {
     vi.stubGlobal("fetch", fetchSpy);
     const { App } = await import("./App");
     const { act } = await import("@testing-library/react");
-    render(<App />);
+    await render(<App />);
     await waitFor(() => {
       expect(screen.getByTestId("webgl2-scene")).toBeInTheDocument();
     });

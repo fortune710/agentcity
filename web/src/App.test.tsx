@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./scene/WebGPUCanvas", () => ({
@@ -12,10 +12,11 @@ vi.mock("./scene/webgl2/WebGL2Scene", () => ({
 }));
 
 import { App } from "./App";
+import { renderWithQuery } from "./test/renderWithQuery";
 
 describe("App", () => {
   it("renders the AgentCity brand", () => {
-    render(<App />);
+    renderWithQuery(<App />);
     expect(screen.getByRole("heading", { name: "AgentCity" })).toBeInTheDocument();
   });
 });

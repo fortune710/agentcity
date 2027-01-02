@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { type CityOption, citySearch, fetchLiveCities } from "../lib/cities";
+import { useQuery } from "@tanstack/react-query";
+import { type CityOption, citySearch } from "../lib/cities";
+import { liveCitiesQuery } from "../queries/localServer";
 
 export type { CityOption };
 
@@ -40,20 +41,8 @@ export function LiveCitySwitcher({
   search: string;
   navigate: (search: string) => void;
 }) {
-  const [cities, setCities] = useState<CityOption[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    fetchLiveCities()
-      .then((found) => {
-        if (!cancelled) setCities(found);
-      })
-      .catch(() => {
-        // Without the list the page still shows the city it was opened on.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // Without the list the page still shows the city it was opened on.
+  const { data: cities = [] } = useQuery(liveCitiesQuery);
   return (
     <CitySwitcher
       cities={cities}

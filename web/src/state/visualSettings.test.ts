@@ -7,6 +7,7 @@ import {
   STORAGE_KEY,
   useVisualSettings,
 } from "./visualSettings";
+import { queryWrapper } from "../test/renderWithQuery";
 
 const serverPrefs = (body: unknown) => {
   vi.stubGlobal(
@@ -49,7 +50,7 @@ describe("useVisualSettings", () => {
   });
 
   const load = async (search = "") => {
-    const hook = renderHook(() => useVisualSettings(search));
+    const hook = renderHook(() => useVisualSettings(search), { wrapper: queryWrapper() });
     await waitFor(() => {
       expect(hook.result.current.ready).toBe(true);
     });
