@@ -11,3 +11,9 @@ export function cityWsUrl(page: PageLocation): string {
   const query = city ? `?${new URLSearchParams({ city }).toString()}` : "";
   return `${proto}://${page.host}/ws${query}`;
 }
+
+/** The socket that says who else is looking at a synced city. */
+export function presenceUrl(page: PageLocation, cityId: string): string {
+  const proto = page.protocol === "https:" ? "wss" : "ws";
+  return `${proto}://${page.host}/v1/cities/${cityId}/ws`;
+}

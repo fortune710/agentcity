@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cityWsUrl } from "./wsUrl";
+import { cityWsUrl, presenceUrl } from "./wsUrl";
 
 describe("cityWsUrl", () => {
   it("connects to the same origin", () => {
@@ -19,5 +19,13 @@ describe("cityWsUrl", () => {
       search: "?renderer=webgl2&city=a%26b",
     };
     expect(cityWsUrl(page)).toBe("ws://localhost:4747/ws?city=a%26b");
+  });
+});
+
+describe("presenceUrl", () => {
+  it("follows the page's security", () => {
+    const page = { protocol: "https:", host: "city.test", search: "" };
+    expect(presenceUrl(page, "cty_1")).toBe("wss://city.test/v1/cities/cty_1/ws");
+    expect(presenceUrl({ ...page, protocol: "http:" }, "cty_1")).toMatch(/^ws:/);
   });
 });

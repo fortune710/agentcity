@@ -5,7 +5,9 @@ import react from "@vitejs/plugin-react";
 declare const process: { env: Record<string, string | undefined> };
 
 // City pages talk to a sync server, which a deployment serves from the same origin.
-const api = { "/v1": process.env.AGENTCITY_SERVER ?? "http://127.0.0.1:8080" };
+const api = {
+  "/v1": { target: process.env.AGENTCITY_SERVER ?? "http://127.0.0.1:8080", ws: true },
+};
 
 export default defineConfig({
   plugins: [react()],
