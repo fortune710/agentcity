@@ -48,6 +48,9 @@ services:
     build:
       context: .
       dockerfile: deploy/Dockerfile.server
+      args:
+        # Logged by the server; the deploy passes the commit it builds.
+        VERSION: ${AGENTCITY_VERSION:-dev}
     image: agentcity-server:production
     restart: unless-stopped
     init: true
