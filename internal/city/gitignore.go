@@ -12,6 +12,7 @@ var agentcityIgnoreLines = []string{
 	".agentcity/state.json",
 	".agentcity/cache.db",
 	".agentcity/sync.json",
+	".agentcity/sync-queue.json",
 	".agentcity/reports/",
 }
 
