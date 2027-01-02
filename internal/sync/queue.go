@@ -42,6 +42,7 @@ func (q Queue) Load() (Pending, bool) {
 	if err != nil || json.Unmarshal(raw, &p) != nil {
 		return Pending{}, false
 	}
+	p.Attempts, p.Changes = max(p.Attempts, 0), max(p.Changes, 0)
 	return p, true
 }
 

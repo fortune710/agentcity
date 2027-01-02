@@ -219,5 +219,5 @@ func retryIn(attempts int) time.Duration {
 	if attempts > 7 {
 		return retryMax
 	}
-	return min(retryFirst<<(attempts-1), retryMax)
+	return min(retryFirst<<max(attempts-1, 0), retryMax)
 }

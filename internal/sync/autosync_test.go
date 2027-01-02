@@ -263,6 +263,21 @@ func TestARefusalWaitsForTheNextChange(t *testing.T) {
 	r.settled(empty)
 }
 
+// The queue lives in the project, so it can hold anything.
+func TestAQueueWithImpossibleCountsIsNotTrusted(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".agentcity"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".agentcity", "sync-queue.json"),
+		[]byte(`{"attempts":-5,"changes":-7}`), 0o600))
+	p, ok := OpenQueue(root).Load()
+	require.True(t, ok)
+	assert.Zero(t, p.Attempts)
+	assert.Zero(t, p.Changes)
+	for _, attempts := range []int{-5, 0} {
+		assert.Equal(t, retryFirst, retryIn(attempts), "after %d", attempts)
+	}
+}
+
 func TestRetriesSlowDownToFiveMinutes(t *testing.T) {
 	for attempts, want := range map[int]time.Duration{
 		1: 5 * time.Second, 2: 10 * time.Second, 4: 40 * time.Second, 7: 5 * time.Minute, 500: 5 * time.Minute,
