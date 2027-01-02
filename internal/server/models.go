@@ -15,6 +15,7 @@ const (
 	VerificationSelfReported = "self_reported"
 	RoleEditor               = "editor"
 	RoleViewer               = "viewer"
+	roleOwner                = "owner" // never stored: City.OwnerID says who
 )
 
 // GitHubProfile is what GitHub says about a user.

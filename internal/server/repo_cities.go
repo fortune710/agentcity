@@ -56,6 +56,22 @@ func (s *Store) City(ctx context.Context, id string) (*City, error) {
 	return &c, nil
 }
 
+// SetVisibility changes who can see a city. It is not a change to its content,
+// so the version stays, and a sync in progress does not undo it.
+func (s *Store) SetVisibility(ctx context.Context, id, visibility string) error {
+	ctx, cancel := bound(ctx)
+	defer cancel()
+	res, err := s.db.Collection(citiesCollection).UpdateByID(ctx, id,
+		bson.M{"$set": bson.M{"visibility": visibility, "updatedAt": time.Now().UTC()}})
+	if err != nil {
+		return fmt.Errorf("set visibility: %w", err)
+	}
+	if res.MatchedCount == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // lockTime is longer than any change takes, and short enough that a server
 // that died does not block a city for long.
 const lockTime = 30 * time.Second
