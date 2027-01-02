@@ -23,7 +23,7 @@ func TestLoadConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, Config{
 		Port: 8080, MongoURI: "mongodb://db", MongoDatabase: "agentcity",
-		RedisURL: "redis://cache:6379", LogLevel: "info", SessionSecret: secret,
+		RedisURL: "redis://cache:6379", LogLevel: "info", SessionSecret: secret, Limits: Limits{}.withDefaults(),
 		GitHubClientID: "id", GitHubClientSecret: "app-secret", GitHubAPIURL: "https://api.github.com",
 	}, cfg)
 
@@ -55,6 +55,28 @@ func TestTrustedProxiesWrittenAsIPv4InIPv6(t *testing.T) {
 
 	_, err = proxies("::ffff:0.0.0.0/64")
 	require.ErrorContains(t, err, "TRUSTED_PROXIES", "that is far more than IPv4")
+}
+
+func TestLimitsComeFromTheEnvironment(t *testing.T) {
+	vars := map[string]string{
+		"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache", "SESSION_TOKEN_SECRET": strings.Repeat("x", 32),
+		"GITHUB_OAUTH_CLIENT_ID": "id", "GITHUB_OAUTH_CLIENT_SECRET": "secret",
+	}
+	cfg, err := LoadConfig(getenv(vars))
+	require.NoError(t, err)
+	assert.Equal(t, Limits{}.withDefaults(), cfg.Limits)
+
+	vars["SYNC_MAX_FILE_LINES"], vars["SYNC_MAX_CITY_BUILDINGS"], vars["SYNC_MAX_CITIES_PER_USER"] = "10", "20", "3"
+	vars["SYNC_WRITES_PER_MINUTE"], vars["SYNC_CITY_WRITES_PER_MINUTE"] = "4", "5"
+	cfg, err = LoadConfig(getenv(vars))
+	require.NoError(t, err)
+	assert.Equal(t, Limits{FileLines: 10, CityLots: 20, UserCities: 3, UserWrites: 4, CityWrites: 5}, cfg.Limits)
+
+	for _, bad := range []string{"0", "-1", "many"} {
+		vars["SYNC_MAX_CITY_BUILDINGS"] = bad
+		_, err = LoadConfig(getenv(vars))
+		require.ErrorContains(t, err, "SYNC_MAX_CITY_BUILDINGS")
+	}
 }
 
 func TestLoadConfigNamesWhatIsWrong(t *testing.T) {

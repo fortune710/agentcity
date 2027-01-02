@@ -197,3 +197,30 @@ body,
 .app-demo .settings {
   display: none;
 }
+
+.verification-badge {
+  position: relative;
+  cursor: help;
+}
+
+.verification-tooltip {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  left: 0;
+  z-index: 10;
+  width: max-content;
+  max-width: 16rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 6px;
+  background: #10233a;
+  color: #f8fafc;
+  font-weight: 400;
+  text-align: left;
+  text-transform: none;
+  visibility: hidden;
+}
+
+.verification-badge:hover .verification-tooltip,
+.verification-badge:focus .verification-tooltip {
+  visibility: visible;
+}

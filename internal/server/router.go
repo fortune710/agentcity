@@ -40,13 +40,19 @@ type Deps struct {
 	GitHubClientID string
 	// SignIns bounds exchanges more tightly than other requests, if set.
 	SignIns Limiter
-	writes  *slots // whole-city writes in progress
-	uploads *slots // bodies of such writes still arriving
-	reads   *slots // whole cities being read
+	// Limits bound what is synced; Writes and CityWrites, if set, how often by
+	// one user and to one city.
+	Limits     Limits
+	Writes     Limiter
+	CityWrites Limiter
+	writes     *slots // whole-city writes in progress
+	uploads    *slots // bodies of such writes still arriving
+	reads      *slots // whole cities being read
 }
 
 // NewHandler returns the server's HTTP API.
 func NewHandler(d Deps) http.Handler {
+	d.Limits = d.Limits.withDefaults()
 	if d.writes == nil {
 		d.writes, d.uploads = newSlots(), newSlots()
 	}

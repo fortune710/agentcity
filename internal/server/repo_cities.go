@@ -30,6 +30,17 @@ func (s *Store) CreateCity(ctx context.Context, c *City) error {
 	return nil
 }
 
+// CountCities says how many cities ownerID owns.
+func (s *Store) CountCities(ctx context.Context, ownerID string) (int, error) {
+	ctx, cancel := bound(ctx)
+	defer cancel()
+	n, err := s.db.Collection(citiesCollection).CountDocuments(ctx, bson.M{"ownerId": ownerID})
+	if err != nil {
+		return 0, fmt.Errorf("count cities: %w", err)
+	}
+	return int(n), nil
+}
+
 // City returns the city with id.
 func (s *Store) City(ctx context.Context, id string) (*City, error) {
 	ctx, cancel := bound(ctx)
