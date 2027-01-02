@@ -189,14 +189,17 @@ func patchCity(d Deps) cityHandler {
 		c.Rev = token // unique to this write, so nothing else writes into it
 		describe(c, next)
 		if err := d.writeBuildings(r.Context(), c, c.Version+1, next); err != nil {
+			d.discard(r.Context(), c)
 			serverError(w, r, err)
 			return
 		}
 		switch err := d.Sync.CommitCity(r.Context(), c, token); {
 		case errors.Is(err, ErrConflict):
+			d.discard(r.Context(), c)
 			conflict(w, r, d.current(r.Context(), c), u, base, start)
 			return
 		case err != nil:
+			d.discardUnlessCommitted(r.Context(), c, token)
 			serverError(w, r, err)
 			return
 		}
@@ -309,6 +312,17 @@ func (d Deps) writeBuildings(ctx context.Context, c *City, gen int64, doc citysy
 func (d Deps) discard(ctx context.Context, c *City) {
 	if err := d.Sync.DiscardBuildings(context.WithoutCancel(ctx), c.ID, c.Rev); err != nil {
 		logging.FromContext(ctx).Warn("sync.prune_failed", zap.String("event", "sync.prune_failed"), zap.Error(err))
+	}
+}
+
+// discardUnlessCommitted removes the set of a commit that failed, unless the
+// city points at it after all: an answer can be lost once a write is made.
+func (d Deps) discardUnlessCommitted(ctx context.Context, c *City, token string) {
+	ctx = context.WithoutCancel(ctx)
+	// Without its lock, a commit still on its way can no longer take effect.
+	d.Sync.UnlockCity(ctx, c.ID, token)
+	if stored, err := d.Cities.City(ctx, c.ID); err == nil && stored.Rev != c.Rev {
+		d.discard(ctx, c)
 	}
 }
 

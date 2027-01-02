@@ -20,6 +20,7 @@ import (
 type meddler struct {
 	*Store
 	beforePut, afterPut, beforeRead, createCity func() error
+	commit, afterCommit                         func() error
 }
 
 func once(hook *func() error) error {
@@ -53,6 +54,24 @@ func (m *meddler) CreateCity(ctx context.Context, c *City) error {
 		return err
 	}
 	return m.Store.CreateCity(ctx, c)
+}
+
+func (m *meddler) CommitCity(ctx context.Context, c *City, token string) error {
+	if err := once(&m.commit); err != nil {
+		return err
+	}
+	if err := m.Store.CommitCity(ctx, c, token); err != nil {
+		return err
+	}
+	return once(&m.afterCommit)
+}
+
+// buildingsOf counts the stored buildings of a city, in every set.
+func buildingsOf(t *testing.T, api *syncAPI, id string) int64 {
+	t.Helper()
+	n, err := api.store.db.Collection(buildingsCollection).CountDocuments(context.Background(), bson.M{"cityId": id})
+	require.NoError(t, err)
+	return n
 }
 
 func meddled(t *testing.T) (*syncAPI, *meddler) {
@@ -103,6 +122,7 @@ func TestAWriterThatLostItsTurnChangesNothing(t *testing.T) {
 	version, got := api.document(t, id)
 	assert.EqualValues(t, 2, version)
 	assert.Equal(t, fast, got)
+	assert.EqualValues(t, 3, buildingsOf(t, api, id), "the first set and the one that won")
 	history, err := api.store.MetricHistory(context.Background(), id, "b_slow")
 	require.NoError(t, err)
 	assert.Empty(t, history, "a refused change records no counts")
@@ -164,4 +184,35 @@ func TestAChangeOfTooManyOperationsIsRefused(t *testing.T) {
 	status, answer := api.send(t, http.MethodPatch, "/v1/cities/"+id, "owner",
 		map[string]any{"baseVersion": 1, "ops": ops})
 	assert.Equal(t, http.StatusRequestEntityTooLarge, status, answer)
+}
+
+func TestAFailedChangeLeavesNoSetBehind(t *testing.T) {
+	for name, fail := range map[string]func(*meddler){
+		"writing the buildings": func(m *meddler) { m.afterPut = func() error { return errLost } },
+		"committing":            func(m *meddler) { m.commit = func() error { return errLost } },
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, m := meddled(t)
+			first := aDocument("core/a.go")
+			id := api.create(t, first)
+			fail(m)
+			status, _ := api.send(t, http.MethodPatch, "/v1/cities/"+id, "owner",
+				patch(t, 1, first, aDocument("core/a.go", "core/b.go")))
+			require.Equal(t, http.StatusInternalServerError, status)
+			assert.EqualValues(t, 1, buildingsOf(t, api, id), "only the current set is left")
+		})
+	}
+}
+
+func TestACommitWhoseAnswerIsLostKeepsItsSet(t *testing.T) {
+	api, m := meddled(t)
+	first, second := aDocument("core/a.go"), aDocument("core/a.go", "core/b.go")
+	id := api.create(t, first)
+	m.afterCommit = func() error { return errLost }
+
+	status, _ := api.send(t, http.MethodPatch, "/v1/cities/"+id, "owner", patch(t, 1, first, second))
+	require.Equal(t, http.StatusInternalServerError, status)
+	version, got := api.document(t, id)
+	assert.EqualValues(t, 2, version)
+	assert.Equal(t, second, got, "the city points at the set, so it stays")
 }
