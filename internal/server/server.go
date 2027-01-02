@@ -73,8 +73,16 @@ func Run(ctx context.Context, cfg Config, log *zap.Logger) error {
 		ClientID: cfg.GitHubClientID, ClientSecret: cfg.GitHubClientSecret,
 		APIURL: cfg.GitHubAPIURL, WebURL: cfg.GitHubURL,
 	}
+	hub, err := NewPresenceHub(ctx, cache, log)
+	if err != nil {
+		_ = listener.Close()
+		return err
+	}
+	// Shutting down waits for requests, not for the connections they became.
+	defer hub.Close()
 	return serveUntil(ctx, log, listener, NewHandler(Deps{
 		Log: log, Mongo: store, Redis: redisPinger{cache}, Users: store, Cities: store, Sync: store, Sharing: store, Members: store,
+		Presence:      hub,
 		Limiter:       redisLimiter{client: cache, limit: requestsPerWindow, window: requestWindow},
 		SessionSecret: []byte(cfg.SessionSecret), TrustedProxies: cfg.TrustedProxies,
 		Accounts: store, GitHubClientID: cfg.GitHubClientID,

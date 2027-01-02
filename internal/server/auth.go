@@ -102,9 +102,10 @@ func bearerToken(r *http.Request) (string, bool) {
 type access int
 
 const (
-	readAccess  access = iota // see it
-	writeAccess               // change its content
-	ownerAccess               // change who can see or change it
+	readAccess   access = iota // see it
+	writeAccess                // change its content
+	ownerAccess                // change who can see or change it
+	memberAccess               // be seen in it, which a public city does not give
 )
 
 // refusal says why u may not have need of c, or "" when they may. u is nil for
