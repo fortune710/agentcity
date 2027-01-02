@@ -8,6 +8,7 @@ import {
   qualityFromQuery,
   type QualityTier,
 } from "./scene/webgl2/perfBudget";
+import { cityWsUrl } from "./lib/wsUrl";
 import { DEMO_CITY_SNAPSHOT } from "./scene/webgl2/sceneModel";
 import {
   createBuildingAnimationController,
@@ -23,11 +24,6 @@ import { Hud } from "./ui/Hud";
 import { SettingsDrawer } from "./ui/SettingsDrawer";
 
 type Animations = ReturnType<typeof createBuildingAnimationController>;
-
-function wsUrl(): string {
-  const proto = window.location.protocol === "https:" ? "wss" : "ws";
-  return `${proto}://${window.location.host}/ws`;
-}
 
 function rendererLabel(renderer: RendererBackend | null): string {
   if (renderer === "webgpu") return "WebGPU";
@@ -81,7 +77,7 @@ function useCityConnection(renderer: RendererBackend | null) {
   const store = useMemo(
     () =>
       createWsStore({
-        url: typeof window === "undefined" ? "ws://127.0.0.1/ws" : wsUrl(),
+        url: typeof window === "undefined" ? "ws://127.0.0.1/ws" : cityWsUrl(window.location),
       }),
     [],
   );

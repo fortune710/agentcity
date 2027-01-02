@@ -1,0 +1,13 @@
+interface PageLocation {
+  protocol: string;
+  host: string;
+  search: string;
+}
+
+/** The live-update socket of the city that the page address asks for. */
+export function cityWsUrl(page: PageLocation): string {
+  const proto = page.protocol === "https:" ? "wss" : "ws";
+  const city = new URLSearchParams(page.search).get("city");
+  const query = city ? `?${new URLSearchParams({ city }).toString()}` : "";
+  return `${proto}://${page.host}/ws${query}`;
+}

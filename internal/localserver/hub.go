@@ -125,12 +125,16 @@ func (h *Hub) replyDiff(c *client, data []byte) {
 	}
 }
 
+// buildings is a copy of the current snapshot's buildings.
+func (h *Hub) buildings() []protocol.SnapshotBuilding {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]protocol.SnapshotBuilding(nil), h.snapshot.Buildings...)
+}
+
 func (h *Hub) preview(buildingID string) protocol.DiffResponse {
 	resp := protocol.DiffResponse{BuildingID: buildingID}
-	h.mu.Lock()
-	buildings := append([]protocol.SnapshotBuilding(nil), h.snapshot.Buildings...)
-	h.mu.Unlock()
-	for _, b := range buildings {
+	for _, b := range h.buildings() {
 		if b.ID != buildingID {
 			continue
 		}

@@ -14,7 +14,8 @@ import (
 	"github.com/fortune710/agentcity/internal/protocol"
 )
 
-const maxBodyBytes = 1 << 20 // 1 MiB
+// MaxBodyBytes bounds a hook payload.
+const MaxBodyBytes = 1 << 20 // 1 MiB
 
 // Broadcaster fans normalized events to WebSocket clients.
 type Broadcaster interface {
@@ -78,7 +79,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		var maxErr *http.MaxBytesError

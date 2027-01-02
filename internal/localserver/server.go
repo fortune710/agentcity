@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -63,11 +64,17 @@ type Options struct {
 	CitiesHandler http.HandlerFunc
 	HookHandler   http.Handler
 	MoveHints     hooks.MoveHintSink
+	// Multi serves the cities added with PutCity; Snapshot, Root, CityID,
+	// HookHandler and MoveHints are then unused.
+	Multi bool
 }
 
 // Server is a localhost-only city server.
 type Server struct {
-	hub           *Hub
+	multi         bool
+	router        *hooks.Normalizer // picks the city of a hook in multi mode
+	mu            sync.RWMutex
+	cities        map[string]*cityState // a single city has the ID ""
 	ln            net.Listener
 	http          *http.Server
 	port          int
@@ -87,31 +94,18 @@ func Listen(opts Options) (*Server, error) {
 	}
 	prefs, _ := opts.Preferences.Normalized()
 	s := &Server{
-		hub:           NewHub(opts.Snapshot, opts.Root),
+		multi:         opts.Multi,
+		router:        hooks.DefaultNormalizer(hooks.Options{}),
+		cities:        map[string]*cityState{},
 		ln:            ln,
 		port:          port,
 		prefs:         prefs,
 		citiesHandler: opts.CitiesHandler,
 		hookHandler:   opts.HookHandler,
 	}
-	if s.hookHandler == nil {
-		index := hooks.MapIndex{}
-		for _, b := range opts.Snapshot.Buildings {
-			if b.Path != "" {
-				index[b.Path] = b.ID
-			}
-		}
-		norm := hooks.DefaultNormalizer(hooks.Options{
-			Root:   opts.Root,
-			CityID: opts.CityID,
-			Index:  index,
-		})
-		s.hookHandler = hooks.NewHandler(hooks.HandlerOptions{
-			Normalizer: norm,
-			Hub:        s.hub,
-			Moves:      opts.MoveHints,
-			CityID:     opts.CityID,
-		})
+	if !opts.Multi {
+		c := City{Root: opts.Root, CityID: opts.CityID, Snapshot: opts.Snapshot, Moves: opts.MoveHints}
+		s.cities[""] = newCityState(c, NewHub(c.Snapshot, c.Root))
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
@@ -124,8 +118,7 @@ func Listen(opts Options) (*Server, error) {
 			s.citiesHandler(w, r)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte("[]"))
+		s.handleCities(w)
 	})
 	mux.HandleFunc("/api/client-logs", s.handleClientLogs)
 	mux.HandleFunc("/hooks/", s.handleHooks)
@@ -166,12 +159,14 @@ func (s *Server) Addr() string { return s.ln.Addr().String() }
 // URL is the http origin of the server.
 func (s *Server) URL() string { return "http://" + s.Addr() }
 
-// Broadcast sends a sequenced event to all connected browsers.
-func (s *Server) Broadcast(env protocol.Envelope) error { return s.hub.Broadcast(env) }
+// Broadcast sends a sequenced event to the browsers of a single-city server.
+func (s *Server) Broadcast(env protocol.Envelope) error { return s.BroadcastCity("", env) }
 
 // Close shuts down HTTP and WebSocket clients.
 func (s *Server) Close() error {
-	s.hub.closeAll()
+	for _, c := range s.sortedCities() {
+		c.hub.closeAll()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	err := s.http.Shutdown(ctx)
@@ -193,15 +188,23 @@ func (s *Server) handleHooks(w http.ResponseWriter, r *http.Request) {
 	if s.rejectForeignOrigin(w, r) {
 		return
 	}
-	if s.hookHandler == nil {
-		http.NotFound(w, r)
-		return
+	switch {
+	case s.multi:
+		s.routeHook(w, r)
+	case s.hookHandler != nil:
+		s.hookHandler.ServeHTTP(w, r)
+	default:
+		s.city("").hook.ServeHTTP(w, r)
 	}
-	s.hookHandler.ServeHTTP(w, r)
 }
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	if s.rejectForeignOrigin(w, r) {
+		return
+	}
+	city := s.city(r.URL.Query().Get("city"))
+	if city == nil {
+		http.Error(w, "unknown city", http.StatusNotFound)
 		return
 	}
 	port := strconv.Itoa(s.port)
@@ -214,7 +217,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	logging.FromContext(r.Context()).Info("localserver.ws_connected",
 		zap.String("event", "localserver.ws_connected"),
 	)
-	s.hub.serveWS(r.Context(), conn)
+	city.hub.serveWS(r.Context(), conn)
 }
 
 func withRequestID(next http.Handler) http.Handler {
