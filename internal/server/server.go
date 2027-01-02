@@ -70,7 +70,7 @@ func Run(ctx context.Context, cfg Config, log *zap.Logger) error {
 		return fmt.Errorf("listen: %w", err)
 	}
 	return serveUntil(ctx, log, listener, NewHandler(Deps{
-		Log: log, Mongo: store, Redis: redisPinger{cache}, Users: store, Cities: store,
+		Log: log, Mongo: store, Redis: redisPinger{cache}, Users: store, Cities: store, Sync: store,
 		Limiter:       redisLimiter{client: cache, limit: requestsPerWindow, window: requestWindow},
 		SessionSecret: []byte(cfg.SessionSecret), TrustedProxies: cfg.TrustedProxies,
 		Accounts: store, GitHubClientID: cfg.GitHubClientID,

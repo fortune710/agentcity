@@ -29,6 +29,7 @@ type Deps struct {
 
 	Users         Users
 	Cities        Cities
+	Sync          SyncStore
 	Limiter       Limiter
 	SessionSecret []byte
 	// TrustedProxies are believed about who they forward for.
@@ -48,7 +49,10 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/auth/github/config", signInConfig(d))
 	mux.HandleFunc("POST /v1/auth/github/exchange", exchange(d))
 	mux.HandleFunc("POST /v1/auth/logout", signOut(d))
+	mux.HandleFunc("POST /v1/cities", createCity(d))
 	mux.HandleFunc("GET /v1/cities/{id}/head", forCity(d, readAccess, cityHead))
+	mux.HandleFunc("GET /v1/cities/{id}", forCity(d, readAccess, getCity(d)))
+	mux.HandleFunc("PATCH /v1/cities/{id}", forCity(d, writeAccess, patchCity(d)))
 	missing := func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	}
@@ -60,7 +64,8 @@ func NewHandler(d Deps) http.Handler {
 // cityHead lets a client see whether it has the latest version of a city.
 func cityHead(w http.ResponseWriter, _ *http.Request, c *City, _ *User) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"cityId": c.ID, "version": c.Version, "layoutHash": c.LayoutHash, "commitSha": c.CommitSHA,
+		"cityId": c.ID, "version": c.Version, "layoutHash": c.LayoutHash, "metricsHash": c.MetricsHash,
+		"commitSha": c.CommitSHA,
 	})
 }
 

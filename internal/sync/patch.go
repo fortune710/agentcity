@@ -10,8 +10,13 @@ import (
 	"strings"
 )
 
-// ErrBadPatch means a patch cannot be applied to a document.
-var ErrBadPatch = errors.New("the patch cannot be applied")
+var (
+	// ErrBadPatch means a patch cannot be applied to a document.
+	ErrBadPatch = errors.New("the patch cannot be applied")
+	// ErrStalePatch means a patch was made for a document that differs from
+	// this one: what it names is not there.
+	ErrStalePatch = fmt.Errorf("%w to this version of the city", ErrBadPatch)
+)
 
 // Op is one RFC 6902 operation. Only add, remove and replace on object members
 // are used: lists are replaced whole.
@@ -92,7 +97,9 @@ func Apply(doc Document, ops []Op) (Document, error) {
 		return Document{}, err
 	}
 	for i, op := range ops {
-		if err := apply(root, op); err != nil {
+		if err := apply(root, op); errors.Is(err, errMissing) {
+			return Document{}, fmt.Errorf("%w: operation %d: %w", ErrStalePatch, i, err)
+		} else if err != nil {
 			return Document{}, fmt.Errorf("%w: operation %d: %w", ErrBadPatch, i, err)
 		}
 	}
@@ -109,6 +116,8 @@ func Apply(doc Document, ops []Op) (Document, error) {
 	return out, nil
 }
 
+var errMissing = errors.New("there is nothing at the path")
+
 func apply(root map[string]any, op Op) error {
 	if op.Op != "add" && op.Op != "remove" && op.Op != "replace" {
 		return errors.New("only add, remove and replace are supported")
@@ -122,13 +131,13 @@ func apply(root map[string]any, op Op) error {
 	for _, part := range parts[:len(parts)-1] {
 		next, ok := parent[unescapePointer.Replace(part)].(map[string]any)
 		if !ok {
-			return errors.New("the path leads nowhere")
+			return errMissing
 		}
 		parent = next
 	}
 	key := unescapePointer.Replace(parts[len(parts)-1])
 	if _, exists := parent[key]; !exists && op.Op != "add" {
-		return errors.New("there is nothing at the path")
+		return errMissing
 	}
 	if op.Op == "remove" {
 		delete(parent, key)

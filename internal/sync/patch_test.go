@@ -67,6 +67,10 @@ func TestApplyRefusesWhatTheClientNeverSends(t *testing.T) {
 		require.ErrorIs(t, err, ErrBadPatch, name)
 		assert.NotContains(t, err.Error(), "package main", name)
 	}
+	_, err := Apply(doc, []Op{{Op: "remove", Path: "/buildings/b_9"}})
+	require.ErrorIs(t, err, ErrStalePatch, "the server uses this to tell a late writer from a broken one")
+	_, err = Apply(doc, []Op{{Op: "move", Path: "/name"}})
+	require.NotErrorIs(t, err, ErrStalePatch)
 	// null is a value, and a commit can go away.
 	var ops []Op
 	require.NoError(t, json.Unmarshal([]byte(`[{"op":"replace","path":"/commitSha","value":null}]`), &ops))

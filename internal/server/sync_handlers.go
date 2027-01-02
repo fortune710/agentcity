@@ -1,0 +1,305 @@
+package server
+
+import (
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"go.uber.org/zap"
+
+	"github.com/fortune710/agentcity/internal/city"
+	"github.com/fortune710/agentcity/internal/logging"
+	citysync "github.com/fortune710/agentcity/internal/sync"
+)
+
+// allBuildings is how many buildings are read at a time when all are wanted.
+const allBuildings = 5000
+
+// SyncStore keeps synced cities.
+type SyncStore interface {
+	CreateCity(ctx context.Context, c *City) error
+	LockCity(ctx context.Context, id string, version int64) (token string, err error)
+	UnlockCity(ctx context.Context, id, token string)
+	CommitCity(ctx context.Context, c *City, token string) error
+	Buildings(ctx context.Context, cityID, after string, limit int) ([]BuildingDoc, error)
+	PutBuildings(ctx context.Context, docs []BuildingDoc) error
+	DeleteBuildings(ctx context.Context, cityID string, buildingIDs []string) error
+	RecordMetrics(ctx context.Context, metrics []Metric) error
+	AppendVersion(ctx context.Context, v CityVersion) error
+}
+
+// createCity stores a city on its first sync. It belongs to whoever sent it.
+func createCity(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		user, err := d.signedIn(r)
+		switch {
+		case errors.Is(err, errBadToken) || (err == nil && user == nil):
+			unauthorized(w)
+			return
+		case err != nil:
+			serverError(w, r, err)
+			return
+		}
+		infoOf(r.Context()).userID = user.ID
+		var raw json.RawMessage
+		if !readJSON(w, r, &raw) {
+			return
+		}
+		doc, err := parseDocument(raw)
+		if err != nil {
+			unprocessable(w, err)
+			return
+		}
+		c := &City{ID: newID("cty_"), OwnerID: user.ID}
+		describe(c, doc)
+		r = r.WithContext(logging.WithCityID(r.Context(), c.ID))
+		// The buildings first: without its city nobody can read them.
+		if err := d.writeBuildings(r.Context(), c, citysync.Document{}, doc); err != nil {
+			serverError(w, r, err)
+			return
+		}
+		if err := d.Sync.CreateCity(r.Context(), c); err != nil {
+			serverError(w, r, err)
+			return
+		}
+		infoOf(r.Context()).cityID = c.ID
+		d.recordVersion(r.Context(), c, user)
+		logSync(r.Context(), "sync.initial_completed", c, user, 0, start)
+		writeJSON(w, http.StatusCreated, syncState(c))
+	}
+}
+
+// getCity sends the whole city, as the next change must be made from it.
+func getCity(d Deps) cityHandler {
+	return func(w http.ResponseWriter, r *http.Request, c *City, _ *User) {
+		doc, err := d.document(r.Context(), c)
+		if err != nil {
+			serverError(w, r, err)
+			return
+		}
+		answer := syncState(c)
+		answer["visibility"], answer["verification"], answer["document"] = c.Visibility, c.Verification, doc
+		writeCompressed(w, r, answer)
+	}
+}
+
+// patchCity applies a change made from baseVersion, or answers 409 when the city
+// has moved on.
+func patchCity(d Deps) cityHandler {
+	return func(w http.ResponseWriter, r *http.Request, c *City, u *User) {
+		start := time.Now()
+		var body struct {
+			BaseVersion int64         `json:"baseVersion"`
+			Ops         []citysync.Op `json:"ops"`
+		}
+		if !readJSON(w, r, &body) {
+			return
+		}
+		if len(body.Ops) == 0 {
+			unprocessable(w, errors.New("there is nothing to change"))
+			return
+		}
+		base := body.BaseVersion
+		token, err := d.Sync.LockCity(r.Context(), c.ID, base)
+		if errors.Is(err, ErrConflict) {
+			conflict(w, r, c, u, base, start)
+			return
+		}
+		if err != nil {
+			serverError(w, r, err)
+			return
+		}
+		// Committing removes the lock; anything else gives it back here.
+		defer d.Sync.UnlockCity(r.Context(), c.ID, token)
+
+		// Another writer may have finished since c was read, so read it again now
+		// that none can.
+		c, err = d.Cities.City(r.Context(), c.ID)
+		if err != nil {
+			serverError(w, r, err)
+			return
+		}
+		old, err := d.document(r.Context(), c)
+		if err != nil {
+			serverError(w, r, err)
+			return
+		}
+		next, err := citysync.Apply(old, body.Ops)
+		if err == nil {
+			err = next.Validate()
+		}
+		switch {
+		case errors.Is(err, citysync.ErrStalePatch):
+			conflict(w, r, c, u, base, start)
+			return
+		case err != nil:
+			unprocessable(w, err)
+			return
+		}
+		describe(c, next)
+		if err := d.writeBuildings(r.Context(), c, old, next); err != nil {
+			serverError(w, r, err)
+			return
+		}
+		switch err := d.Sync.CommitCity(r.Context(), c, token); {
+		case errors.Is(err, ErrConflict):
+			conflict(w, r, c, u, base, start)
+			return
+		case err != nil:
+			serverError(w, r, err)
+			return
+		}
+		d.recordVersion(r.Context(), c, u)
+		logSync(r.Context(), "sync.patch_applied", c, u, base, start)
+		writeJSON(w, http.StatusOK, syncState(c))
+	}
+}
+
+// parseDocument reads a city as a client sends it, refusing unknown fields.
+func parseDocument(raw json.RawMessage) (citysync.Document, error) {
+	var doc citysync.Document
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&doc); err != nil {
+		return doc, errors.New("the body is not a city")
+	}
+	return doc, doc.Validate()
+}
+
+// describe copies what a document says about the city itself into c.
+func describe(c *City, doc citysync.Document) {
+	c.Name, c.Repo, c.CommitSHA = doc.Name, doc.Repo, doc.CommitSHA
+	c.Grid, c.Overrides = doc.Grid, doc.Overrides
+	c.Districts = make([]District, 0, len(doc.Districts))
+	for key, district := range doc.Districts {
+		c.Districts = append(c.Districts, District{Key: key, District: district})
+	}
+	slices.SortFunc(c.Districts, func(a, b District) int { return strings.Compare(a.Key, b.Key) })
+	c.LayoutHash, c.MetricsHash = doc.LayoutHash(), doc.MetricsHash()
+	c.BuildingCount = 0
+	for _, b := range doc.Buildings {
+		if b.Path != nil {
+			c.BuildingCount++
+		}
+	}
+}
+
+// document puts a stored city back together.
+func (d Deps) document(ctx context.Context, c *City) (citysync.Document, error) {
+	doc := citysync.Document{
+		Name: c.Name, Repo: c.Repo, CommitSHA: c.CommitSHA, Grid: c.Grid, Overrides: c.Overrides,
+		Districts: make(map[string]city.District, len(c.Districts)),
+		Buildings: make(map[string]citysync.Building, c.BuildingCount),
+	}
+	for _, district := range c.Districts {
+		doc.Districts[district.Key] = district.District
+	}
+	for after := ""; ; {
+		docs, err := d.Sync.Buildings(ctx, c.ID, after, allBuildings)
+		if err != nil {
+			return doc, fmt.Errorf("load city: %w", err)
+		}
+		for _, b := range docs {
+			doc.Buildings[b.BuildingID] = citysync.Building{Building: b.Building, Metrics: citysync.Metrics(b.Metrics)}
+			after = b.BuildingID
+		}
+		if len(docs) < allBuildings {
+			return doc, nil
+		}
+	}
+}
+
+// writeBuildings stores the buildings that differ between two states.
+func (d Deps) writeBuildings(ctx context.Context, c *City, old, next citysync.Document) error {
+	var changed []BuildingDoc
+	var counts []Metric
+	for key, b := range next.Buildings {
+		if was, ok := old.Buildings[key]; ok && sameBuilding(was, b) {
+			continue
+		}
+		doc := BuildingDoc{CityID: c.ID, BuildingID: key, Building: b.Building, Metrics: BuildingMetrics(b.Metrics)}
+		changed = append(changed, doc)
+		if b.Path != nil {
+			counts = append(counts, Metric{CityID: c.ID, CommitSHA: c.CommitSHA, BuildingID: key, Values: doc.Metrics})
+		}
+	}
+	var gone []string
+	for key := range old.Buildings {
+		if _, ok := next.Buildings[key]; !ok {
+			gone = append(gone, key)
+		}
+	}
+	if err := d.Sync.PutBuildings(ctx, changed); err != nil {
+		return err
+	}
+	if err := d.Sync.DeleteBuildings(ctx, c.ID, gone); err != nil {
+		return err
+	}
+	return d.Sync.RecordMetrics(ctx, counts)
+}
+
+func sameBuilding(a, b citysync.Building) bool {
+	return a.Metrics == b.Metrics && a.PreviousPath == b.PreviousPath && a.DistrictID == b.DistrictID &&
+		a.Pos == b.Pos && a.Footprint == b.Footprint && a.LotStatus == b.LotStatus && a.ID == b.ID &&
+		(a.Path == nil) == (b.Path == nil) && (a.Path == nil || *a.Path == *b.Path)
+}
+
+// recordVersion adds to the city's history. The change is already stored, so a
+// failure is logged rather than reported as one.
+func (d Deps) recordVersion(ctx context.Context, c *City, u *User) {
+	err := d.Sync.AppendVersion(ctx, CityVersion{
+		CityID: c.ID, Version: c.Version, CommitSHA: c.CommitSHA, LayoutHash: c.LayoutHash,
+		AuthorID: u.ID, BuildingCount: c.BuildingCount,
+	})
+	if err != nil {
+		logging.FromContext(ctx).Error("sync.history_not_recorded",
+			zap.String("event", "sync.history_not_recorded"), zap.Error(err))
+	}
+}
+
+func syncState(c *City) map[string]any {
+	return map[string]any{
+		"cityId": c.ID, "version": c.Version, "layoutHash": c.LayoutHash, "metricsHash": c.MetricsHash,
+		"commitSha": c.CommitSHA,
+	}
+}
+
+// logSync records a sync. The request's logger already names the city.
+func logSync(ctx context.Context, event string, c *City, u *User, base int64, start time.Time) {
+	logging.FromContext(ctx).Info(event, zap.String("event", event), zap.String("user_id", u.ID),
+		zap.Int64("base_version", base), zap.Int64("version", c.Version),
+		zap.Int("building_count", c.BuildingCount), zap.Int64("duration_ms", time.Since(start).Milliseconds()))
+}
+
+// conflict tells a client that it must start again from the current city.
+func conflict(w http.ResponseWriter, r *http.Request, c *City, u *User, base int64, start time.Time) {
+	logSync(r.Context(), "sync.conflict_409", c, u, base, start)
+	writeJSON(w, http.StatusConflict, map[string]any{
+		"error":   map[string]string{"code": "conflict", "message": "the city changed since that version"},
+		"version": c.Version,
+	})
+}
+
+func unprocessable(w http.ResponseWriter, err error) {
+	writeError(w, http.StatusUnprocessableEntity, "invalid_city", err.Error())
+}
+
+// writeCompressed sends v gzipped to clients that accept it.
+func writeCompressed(w http.ResponseWriter, r *http.Request, v any) {
+	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		writeJSON(w, http.StatusOK, v)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Encoding", "gzip")
+	zw := gzip.NewWriter(w)
+	_ = json.NewEncoder(zw).Encode(v) // a client that has gone away is not an error
+	_ = zw.Close()
+}
