@@ -4,6 +4,7 @@ import { getLastLogPayload, logger } from "../lib/logger";
 import { createQueryClient } from "../queries/queryClient";
 import { cityQuery } from "../queries/syncServer";
 import { CITY_ID, fakeServer } from "../test/cityApi";
+import { FakeSocket } from "../test/fakeSocket";
 import { renderWithQuery } from "../test/renderWithQuery";
 import { CityPage } from "./CityPage";
 
@@ -13,15 +14,26 @@ vi.mock("../scene/CityCanvas", () => ({
   CityCanvas: ({
     snapshot,
     onPick,
+    presence,
   }: {
     snapshot: { buildings: { id: string }[] };
     onPick?: (id: string) => void;
+    presence?: {
+      teammates: readonly { username: string }[];
+      onMove?: (to: { pos: { x: number; z: number } }) => void;
+    };
   }) => {
     drawn.snapshots.push(snapshot);
     return (
-      <button type="button" data-testid="city-canvas" onClick={() => onPick?.("b_2")}>
-        {snapshot.buildings.length} built
-      </button>
+      <>
+        <button type="button" data-testid="city-canvas" onClick={() => onPick?.("b_2")}>
+          {snapshot.buildings.length} built
+        </button>
+        <button type="button" onClick={() => presence?.onMove?.({ pos: { x: 7, z: 8 } })}>
+          point
+        </button>
+        <output data-testid="drawn">{presence?.teammates.map((t) => t.username).join(",")}</output>
+      </>
     );
   },
 }));
@@ -33,6 +45,8 @@ vi.mock("../scene/renderer/detect", () => ({
 function open(overrides: Parameters<typeof fakeServer>[0] = {}, client = createQueryClient()) {
   const fake = fakeServer(overrides);
   vi.stubGlobal("fetch", fake.fetch);
+  FakeSocket.all = [];
+  vi.stubGlobal("WebSocket", FakeSocket);
   renderWithQuery(<CityPage cityId={CITY_ID} />, client);
   return fake.server;
 }
@@ -135,6 +149,55 @@ describe("CityPage", () => {
     server.status = 200;
     fireEvent.click(retry);
     expect(await screen.findByRole("heading", { name: "shop" })).toBeInTheDocument();
+  });
+
+  it("shows a member who else is there, and tells them where this user is", async () => {
+    open({ role: "viewer", user: "octocat", visibility: "private" });
+    await waitFor(() => {
+      expect(FakeSocket.all).toHaveLength(1);
+    });
+    const socket = FakeSocket.last;
+    expect(socket.url).toBe(`ws://${window.location.host}/v1/cities/${CITY_ID}/ws`);
+    act(() => {
+      socket.open();
+      socket.receive({
+        type: "presence.state",
+        sessionId: "s1",
+        userId: "usr_hubot",
+        username: "hubot",
+        avatarUrl: "https://avatars.test/hubot",
+      });
+    });
+    expect(screen.getByRole("list", { name: "also here" })).toHaveTextContent("hubot");
+    expect(screen.getByTestId("drawn")).toHaveTextContent("hubot");
+
+    fireEvent.click(screen.getByRole("button", { name: "point" }));
+    fireEvent.click(screen.getByTestId("city-canvas"));
+    await waitFor(() => {
+      expect(socket.sent.at(-1)).toEqual({
+        type: "presence.update",
+        pos: { x: 7, z: 8 },
+        focusedBuildingId: "b_2",
+      });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => {
+      expect(socket.sent.at(-1)).toEqual({ type: "presence.update", pos: { x: 7, z: 8 } });
+    });
+    act(() => {
+      socket.receive({ type: "presence.leave", sessionId: "s1" });
+    });
+    expect(screen.queryByRole("list", { name: "also here" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["a signed-in visitor", { user: "mona", role: "" }],
+    ["someone signed out", { user: null, role: "" }],
+  ])("opens no presence socket for %s", async (_who, as) => {
+    open(as);
+    await screen.findByTestId("city-canvas");
+    await act(() => Promise.resolve());
+    expect(FakeSocket.all).toHaveLength(0);
   });
 
   // The scene is rebuilt whenever the snapshot object changes.

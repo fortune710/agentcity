@@ -3,6 +3,7 @@ import { logger } from "../lib/logger";
 import { signInHref, type RemoteCity, type Visibility } from "../lib/remoteCity";
 import { CityCanvas } from "../scene/CityCanvas";
 import type { RendererBackend } from "../scene/renderer/types";
+import type { Teammate } from "../state/presenceStore";
 import { useDetectedRenderer } from "../scene/renderer/useDetectedRenderer";
 import { detectBrowser } from "../state/clientLogger";
 import { useVisualSettings } from "../state/visualSettings";
@@ -10,6 +11,7 @@ import { RendererBadge } from "../ui/RendererBadge";
 import { VerificationBadge } from "../ui/VerificationBadge";
 import { AccessDenied } from "./AccessDenied";
 import { useCityPage } from "./useCityPage";
+import { usePresence } from "./usePresence";
 
 function ShareControl({
   visibility,
@@ -98,6 +100,22 @@ function Inspector({
   );
 }
 
+function AlsoHere({ teammates }: { teammates: readonly Teammate[] }) {
+  if (teammates.length === 0) return null;
+  return (
+    <ul className="teammates" aria-label="also here">
+      {teammates.map((teammate) => (
+        <li key={teammate.sessionId}>
+          {teammate.avatarUrl ? (
+            <img src={teammate.avatarUrl} alt="" referrerPolicy="no-referrer" />
+          ) : null}
+          {teammate.username}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function useRenderedLog(cityId: string, renderer: RendererBackend | null, city: RemoteCity) {
   const { verification } = city;
   useEffect(() => {
@@ -114,15 +132,23 @@ function useRenderedLog(cityId: string, renderer: RendererBackend | null, city: 
 function CityView({
   cityId,
   city,
+  self,
   children,
 }: {
   cityId: string;
   city: RemoteCity;
+  /** The signed-in member looking, who takes part in presence. */
+  self: string | null;
   children: React.ReactNode;
 }) {
   const renderer = useDetectedRenderer();
   const visual = useVisualSettings(window.location.search);
   const [picked, setPicked] = useState<string | null>(null);
+  const { teammates, move } = usePresence(cityId, self);
+  const pick = (buildingId: string | null) => {
+    setPicked(buildingId);
+    move?.({ focusedBuildingId: buildingId });
+  };
   useRenderedLog(cityId, renderer, city);
   return (
     <main className="app app-scene">
@@ -132,6 +158,7 @@ function CityView({
         <span className="badge">{city.visibility === "public" ? "Public" : "Private"}</span>
         <span>{city.snapshot.buildings.length} buildings</span>
         {renderer ? <RendererBadge renderer={renderer} /> : null}
+        <AlsoHere teammates={teammates} />
         {children}
       </header>
       <div className="viewport" aria-label="city viewport" data-renderer={renderer ?? "pending"}>
@@ -139,9 +166,10 @@ function CityView({
           <CityCanvas
             renderer={renderer}
             snapshot={city.snapshot}
-            onPick={setPicked}
+            onPick={pick}
             settings={visual.settings}
             settingsReady={visual.ready}
+            presence={self ? { teammates, onMove: move } : undefined}
           />
         ) : null}
         {picked ? (
@@ -149,7 +177,7 @@ function CityView({
             city={city}
             buildingId={picked}
             onClose={() => {
-              setPicked(null);
+              pick(null);
             }}
           />
         ) : null}
@@ -181,7 +209,7 @@ export function CityPage({ cityId }: { cityId: string }) {
   }
 
   return (
-    <CityView cityId={cityId} city={load.city}>
+    <CityView cityId={cityId} city={load.city} self={load.city.role ? user : null}>
       {load.city.role === "owner" ? (
         <ShareControl
           visibility={load.city.visibility}

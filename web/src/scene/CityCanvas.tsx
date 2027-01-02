@@ -13,6 +13,7 @@ export interface CityCanvasProps {
   onQualityChange?: WebGL2SceneProps["onQualityChange"];
   settings?: WebGL2SceneProps["settings"];
   settingsReady?: boolean;
+  presence?: WebGL2SceneProps["presence"];
 }
 
 /**
@@ -29,6 +30,7 @@ export function CityCanvas({
   onQualityChange,
   settings,
   settingsReady,
+  presence,
 }: CityCanvasProps) {
   return (
     <WebGL2Scene
@@ -39,6 +41,7 @@ export function CityCanvas({
       onQualityChange={onQualityChange}
       settings={settings}
       settingsReady={settingsReady}
+      presence={presence}
     />
   );
 }
