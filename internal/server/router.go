@@ -37,6 +37,8 @@ type Deps struct {
 	Accounts       Accounts
 	GitHub         TokenChecker
 	GitHubClientID string
+	// SignIns bounds exchanges more tightly than other requests, if set.
+	SignIns Limiter
 }
 
 // NewHandler returns the server's HTTP API.

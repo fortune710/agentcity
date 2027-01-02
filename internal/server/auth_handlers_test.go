@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -188,4 +189,17 @@ func TestCheckingATokenAsksGitHubAsOurApp(t *testing.T) {
 	api.Close()
 	_, err = github.CheckToken(ctx, "gho_ours")
 	require.Error(t, err)
+}
+
+func TestSigningInIsLimitedMoreTightly(t *testing.T) {
+	deps, _ := signInDeps()
+	asked := &counting{wait: time.Second}
+	deps.SignIns = asked
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/github/exchange", strings.NewReader(`{"accessToken":"x"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	NewHandler(deps).ServeHTTP(rec, req)
+	// Every attempt asks GitHub as our app, whose quota is shared by everyone.
+	assert.Equal(t, http.StatusTooManyRequests, rec.Code)
+	assert.Equal(t, []string{"signin:192.0.2.1"}, asked.keys)
 }
