@@ -6,11 +6,17 @@ const nobody: readonly Teammate[] = [];
 const noSubscription = () => () => undefined;
 const noTeammates = () => nobody;
 
-/** Who else is in the city. self is null for a visitor, who takes no part. */
-export function usePresence(cityId: string, self: string | null) {
+/**
+ * Who else is in the city. self is null for a visitor, who takes no part.
+ * onAccessEnded must keep its identity, or the connection is made anew.
+ */
+export function usePresence(cityId: string, self: string | null, onAccessEnded: () => void) {
   const store = useMemo(
-    () => (self ? createPresenceStore(presenceUrl(window.location, cityId), self) : null),
-    [cityId, self],
+    () =>
+      self
+        ? createPresenceStore(presenceUrl(window.location, cityId), self, WebSocket, onAccessEnded)
+        : null,
+    [cityId, self, onAccessEnded],
   );
   useEffect(() => {
     store?.connect();

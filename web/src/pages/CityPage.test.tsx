@@ -190,6 +190,22 @@ describe("CityPage", () => {
     expect(screen.queryByRole("list", { name: "also here" })).not.toBeInTheDocument();
   });
 
+  it("stops showing a city once the server ends this user's access", async () => {
+    const server = open({ role: "viewer", user: "octocat", visibility: "private" });
+    await waitFor(() => {
+      expect(FakeSocket.all).toHaveLength(1);
+    });
+    server.status = 403;
+    act(() => {
+      FakeSocket.last.open();
+      FakeSocket.last.close(1008);
+    });
+    expect(
+      await screen.findByRole("heading", { name: "You do not have access to this city" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("city-canvas")).not.toBeInTheDocument();
+  });
+
   it.each([
     ["a signed-in visitor", { user: "mona", role: "" }],
     ["someone signed out", { user: null, role: "" }],

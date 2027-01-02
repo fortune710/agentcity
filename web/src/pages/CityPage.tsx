@@ -133,18 +133,20 @@ function CityView({
   cityId,
   city,
   self,
+  onAccessEnded,
   children,
 }: {
   cityId: string;
   city: RemoteCity;
   /** The signed-in member looking, who takes part in presence. */
   self: string | null;
+  onAccessEnded: () => void;
   children: React.ReactNode;
 }) {
   const renderer = useDetectedRenderer();
   const visual = useVisualSettings(window.location.search);
   const [picked, setPicked] = useState<string | null>(null);
-  const { teammates, move } = usePresence(cityId, self);
+  const { teammates, move } = usePresence(cityId, self, onAccessEnded);
   const pick = (buildingId: string | null) => {
     setPicked(buildingId);
     move?.({ focusedBuildingId: buildingId });
@@ -209,7 +211,12 @@ export function CityPage({ cityId }: { cityId: string }) {
   }
 
   return (
-    <CityView cityId={cityId} city={load.city} self={load.city.role ? user : null}>
+    <CityView
+      cityId={cityId}
+      city={load.city}
+      self={load.city.role ? user : null}
+      onAccessEnded={reload}
+    >
       {load.city.role === "owner" ? (
         <ShareControl
           visibility={load.city.visibility}
