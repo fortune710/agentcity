@@ -305,3 +305,16 @@ func TestAnUnreadableQueueIsStartedAfresh(t *testing.T) {
 	require.NoError(t, OpenQueue(root).Clear())
 	require.NoError(t, OpenQueue(root).Clear(), "clearing nothing is fine")
 }
+
+func TestASkippedSyncLeavesNoTrace(t *testing.T) {
+	root := t.TempDir()
+	r := newAutoRig(t, root, ErrSkipped) // signed out, say
+	r.synced()
+	r.auto.Changed()
+	assert.Equal(t, 5*time.Second, r.waits(), "the next change is tried again")
+	_, queued := r.queue()
+	assert.False(t, queued)
+	assert.Empty(t, r.logged("sync.autosync_triggered"))
+	r.clock.advance(5 * time.Second)
+	r.synced()
+}

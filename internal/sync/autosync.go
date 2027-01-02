@@ -20,6 +20,10 @@ const (
 	retryMax     = 5 * time.Minute
 )
 
+// ErrSkipped is what AutoOptions.Sync returns when there is nothing it should
+// do, as when no one is signed in.
+var ErrSkipped = errors.New("sync skipped")
+
 // Clock is the time auto sync runs by.
 type Clock interface {
 	Now() time.Time
@@ -33,17 +37,15 @@ func (realClock) After(d time.Duration) <-chan time.Time { return time.After(d) 
 
 // AutoOptions says what an Auto keeps in step, and how.
 type AutoOptions struct {
-	Root   string
-	Sync   func(context.Context) (Result, error)
-	Synced func(Result) // told of each sync that worked, when set
-	Clock  Clock        // nil for the real one
+	Root  string
+	Sync  func(context.Context) (Result, error)
+	Clock Clock // nil for the real one
 }
 
 // Auto keeps a city in step with the server as its folder changes.
 type Auto struct {
 	root    string
 	run     func(context.Context) (Result, error)
-	synced  func(Result)
 	clock   Clock
 	queue   Queue
 	session string // ties one run's log lines together
@@ -60,7 +62,7 @@ func NewAuto(o AutoOptions) *Auto {
 		o.Clock = realClock{}
 	}
 	return &Auto{
-		root: o.Root, run: o.Sync, synced: o.Synced, clock: o.Clock,
+		root: o.Root, run: o.Sync, clock: o.Clock,
 		queue: OpenQueue(o.Root), session: auth.NewRequestID(), wake: make(chan struct{}, 1),
 	}
 }
@@ -153,12 +155,17 @@ func (a *Auto) plan(ctx context.Context, s *schedule, n int, committed bool) tim
 func (a *Auto) attempt(ctx context.Context, s *schedule) time.Duration {
 	pending, queued := a.queue.Load()
 	trigger, start := s.trigger, a.clock.Now()
-	a.log(ctx, "sync.autosync_triggered", "", pending.Changes+s.unsent, zap.String("trigger", trigger))
 	res, err := a.run(ctx)
 	if ctx.Err() != nil {
 		return 0 // stopping, which says nothing about the server
 	}
 	s.first, s.retryAt, s.urgent, s.trigger = time.Time{}, time.Time{}, false, "retry"
+	if errors.Is(err, ErrSkipped) {
+		s.unsent = 0
+		return 0
+	}
+	a.log(ctx, "sync.autosync_triggered", res.CityID, pending.Changes+s.unsent, zap.String("trigger", trigger),
+		zap.Int64("duration_ms", a.clock.Now().Sub(start).Milliseconds()))
 	if err == nil {
 		s.unsent = 0
 		if queued {
@@ -167,9 +174,6 @@ func (a *Auto) attempt(ctx context.Context, s *schedule) time.Duration {
 			}
 			a.log(ctx, "sync.queue_flushed", res.CityID, pending.Changes,
 				zap.Int64("duration_ms", a.clock.Now().Sub(start).Milliseconds()))
-		}
-		if a.synced != nil {
-			a.synced(res)
 		}
 		return 0
 	}
