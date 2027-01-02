@@ -1,4 +1,5 @@
-package main
+// Package citybuild turns a project folder into its city and live snapshot.
+package citybuild
 
 import (
 	"encoding/json"
@@ -9,30 +10,35 @@ import (
 	"github.com/fortune710/agentcity/internal/city"
 	"github.com/fortune710/agentcity/internal/layout"
 	"github.com/fortune710/agentcity/internal/metrics"
+	"github.com/fortune710/agentcity/internal/pathutil"
 	"github.com/fortune710/agentcity/internal/protocol"
 	"github.com/fortune710/agentcity/internal/scanner"
 )
 
-func loadCity(root string) (*city.City, error) {
+// Load reads the city stored in root.
+func Load(root string) (*city.City, error) {
 	path := filepath.Join(root, ".agentcity", "city.json")
-	data, err := os.ReadFile(path) //nolint:gosec
+	data, err := pathutil.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read city.json: %w", err)
 	}
 	return city.ParseCityJSON(data)
 }
 
-func writeCity(root string, c *city.City) error {
+// Write stores c in root. It replaces city.json in one step, because the CLI
+// and the daemon can read it while it is being written.
+func Write(root string, c *city.City) error {
 	path := filepath.Join(root, ".agentcity", "city.json")
 	payload, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}
 	payload = append(payload, '\n')
-	return os.WriteFile(path, payload, 0o644) //nolint:gosec
+	return pathutil.WriteFileAtomic(path, payload, 0o644)
 }
 
-func analyzeFiles(files []scanner.File) (map[string]metrics.FileMetrics, []layout.FileSpec, error) {
+// AnalyzeFiles measures each file.
+func AnalyzeFiles(files []scanner.File) (map[string]metrics.FileMetrics, []layout.FileSpec, error) {
 	out := make(map[string]metrics.FileMetrics, len(files))
 	specs := make([]layout.FileSpec, 0, len(files))
 	for _, f := range files {
@@ -52,12 +58,13 @@ func analyzeFiles(files []scanner.File) (map[string]metrics.FileMetrics, []layou
 	return out, specs, nil
 }
 
-func rebuildCity(root string, prev *city.City) (*city.City, []city.Finding, map[string]metrics.FileMetrics, error) {
+// Rebuild rescans root and lays the city out again, keeping existing lots.
+func Rebuild(root string, prev *city.City) (*city.City, []city.Finding, map[string]metrics.FileMetrics, error) {
 	files, err := scanner.Scan(root)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	fileMetrics, specs, err := analyzeFiles(files)
+	fileMetrics, specs, err := AnalyzeFiles(files)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -77,11 +84,8 @@ func rebuildCity(root string, prev *city.City) (*city.City, []city.Finding, map[
 	return res.City, res.Findings, fileMetrics, nil
 }
 
-func scanRoot(root string) ([]scanner.File, error) {
-	return scanner.Scan(root)
-}
-
-func reconcileCity(c *city.City, files []scanner.File, fileMetrics map[string]metrics.FileMetrics) ([]city.Finding, error) {
+// Reconcile reports where c disagrees with the files.
+func Reconcile(c *city.City, files []scanner.File, fileMetrics map[string]metrics.FileMetrics) ([]city.Finding, error) {
 	res, err := city.Reconcile(c, files, fileMetrics)
 	if err != nil {
 		return nil, err
@@ -89,7 +93,8 @@ func reconcileCity(c *city.City, files []scanner.File, fileMetrics map[string]me
 	return res.Findings, nil
 }
 
-func snapshotFromCity(c *city.City, fileMetrics map[string]metrics.FileMetrics) protocol.CitySnapshot {
+// Snapshot is what the browser renders.
+func Snapshot(c *city.City, fileMetrics map[string]metrics.FileMetrics) protocol.CitySnapshot {
 	buildings := make([]protocol.SnapshotBuilding, 0, len(c.Buildings))
 	for _, b := range c.Buildings {
 		pos := protocol.SnapshotPos{X: b.Pos.X, Z: b.Pos.Z}

@@ -13,9 +13,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/fortune710/agentcity/internal/citybuild"
 	"github.com/fortune710/agentcity/internal/config"
 	"github.com/fortune710/agentcity/internal/hooks"
 	"github.com/fortune710/agentcity/internal/logging"
+	"github.com/fortune710/agentcity/internal/scanner"
 )
 
 func newDoctorCmd(stdout io.Writer) *cobra.Command {
@@ -85,19 +87,19 @@ func newDoctorCmd(stdout io.Writer) *cobra.Command {
 					return err
 				}
 				checkHookWiring(abs, printCheck)
-				prev, err := loadCity(abs)
+				prev, err := citybuild.Load(abs)
 				if err != nil {
 					printCheck("ERROR", "city", err.Error())
 				} else {
-					files, err := scanRoot(abs)
+					files, err := scanner.Scan(abs)
 					if err != nil {
 						printCheck("ERROR", "scan", err.Error())
 					} else {
-						fileMetrics, _, err := analyzeFiles(files)
+						fileMetrics, _, err := citybuild.AnalyzeFiles(files)
 						if err != nil {
 							printCheck("ERROR", "metrics", err.Error())
 						} else {
-							res, err := reconcileCity(prev, files, fileMetrics)
+							res, err := citybuild.Reconcile(prev, files, fileMetrics)
 							if err != nil {
 								printCheck("ERROR", "reconcile", err.Error())
 							} else if len(res) == 0 {

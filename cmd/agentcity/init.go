@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/fortune710/agentcity/internal/city"
+	"github.com/fortune710/agentcity/internal/citybuild"
 	"github.com/fortune710/agentcity/internal/hooks"
 )
 
@@ -33,7 +34,7 @@ func newInitCmd(stdout io.Writer) *cobra.Command {
 				}
 			}
 			if installHooks && !force {
-				existing, err := loadCity(path)
+				existing, err := citybuild.Load(path)
 				if err == nil {
 					if cmd.Flags().Changed("name") && name != existing.Name {
 						return fmt.Errorf("city already exists with name %q (use --force to replace it)", existing.Name)
