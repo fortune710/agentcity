@@ -313,3 +313,55 @@ func TestAFileTwoMachinesFoundApartIsOneLot(t *testing.T) {
 	assert.Equal(t, UpToDate, syncIn(t, client, mine).Action)
 	assert.Equal(t, version, h.version[id])
 }
+
+func TestTheLayoutsBookkeepingIsNotAChange(t *testing.T) {
+	// Every layout run redoes a district's bounds and spare lots its own way.
+	h, client := newHub(t)
+	refresh := func(root string) Action {
+		t.Helper()
+		res, err := Sync(context.Background(), client, root, Options{Refresh: true})
+		require.NoError(t, err)
+		return res.Action
+	}
+	mine := t.TempDir()
+	put(t, mine, "a.go", "package a\n")
+	put(t, mine, "b.go", "package a\n")
+	build(t, mine)
+	require.Equal(t, Created, refresh(mine))
+	c, err := citybuild.Load(mine)
+	require.NoError(t, err)
+	id := c.CityID
+	theirs := t.TempDir()
+	for _, name := range []string{"a.go", "b.go", ".agentcity/city.json"} {
+		content, err := os.ReadFile(filepath.Join(mine, name))
+		require.NoError(t, err)
+		put(t, theirs, name, string(content))
+	}
+	refresh(theirs)
+
+	// A file grows there while one is added here, on ground the grown one takes.
+	put(t, theirs, "a.go", "package a\n\nfunc add(a, b int) int {\n\treturn a + b\n}\n")
+	refresh(theirs)
+	put(t, mine, "pay.go", "package a\n\nfunc pay() {\n}\n")
+	require.Equal(t, Merged, refresh(mine))
+
+	version := h.version[id]
+	for range 3 {
+		assert.Equal(t, UpToDate, refresh(mine))
+	}
+	assert.Equal(t, Pulled, refresh(theirs))
+	assert.Equal(t, UpToDate, refresh(theirs))
+	assert.Equal(t, version, h.version[id], "nothing was sent")
+
+	shared := h.docs[id]
+	for key, b := range shared.Buildings {
+		for _, d := range shared.Districts {
+			if d.ID != b.DistrictID {
+				continue
+			}
+			inside := b.Pos.X >= d.Bounds.X && b.Pos.X+float64(b.Footprint.W) <= d.Bounds.X+d.Bounds.W &&
+				b.Pos.Z >= d.Bounds.Z && b.Pos.Z+float64(b.Footprint.D) <= d.Bounds.Z+d.Bounds.D
+			assert.True(t, inside, "%s at %v is outside %v", key, b.Pos, d.Bounds)
+		}
+	}
+}

@@ -86,6 +86,7 @@ func Sync(ctx context.Context, client *Client, root string, options Options) (Re
 		return Result{}, err
 	}
 	r := &run{client: client, root: root, dry: options.DryRun, folder: folder, local: folder.Doc, start: time.Now()}
+	cover(&r.local)
 	r.result = Result{CityID: folder.City.CityID, Lots: len(folder.Doc.Buildings)}
 	sent := client.Uploaded
 	err = r.sync(ctx)
@@ -137,9 +138,8 @@ func (r *run) sync(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if len(ops) == 0 {
-			r.result.Action, r.result.Version = UpToDate, head.Version
-			return nil
+		if len(ops) == 0 { // city.json may still need the shared positions
+			return r.finish(r.local, head.Version, UpToDate)
 		}
 	}
 	if head.LayoutHash == r.local.LayoutHash() && head.MetricsHash == r.local.MetricsHash() &&
@@ -171,6 +171,7 @@ func (r *run) merge(ctx context.Context, base Document) error {
 			return err
 		}
 		merged := Merge(base, r.local, remote.Document)
+		cover(&merged)
 		ops, err := Diff(remote.Document, merged)
 		if err != nil {
 			return err
@@ -312,7 +313,8 @@ func changedHere(shared, was, now Document) Document {
 	out.Grid = pick(was.Grid, now.Grid, shared.Grid)
 	out.Overrides = mergeOverrides(was.Overrides, now.Overrides, shared.Overrides)
 	out.Districts = overlay(shared.Districts, was.Districts, now.Districts,
-		func(w, n city.District) bool { return reflect.DeepEqual(w, n) },
+		// Bounds and spare lots are the layout's bookkeeping, redone on each run.
+		func(w, n city.District) bool { return w.ID == n.ID && w.Path == n.Path },
 		func(n, _ city.District) city.District { return n })
 	pinned := func(b Building) bool { return slices.Contains(now.Overrides.PinnedBuildings, b.ID) }
 	out.Buildings = overlay(shared.Buildings, was.Buildings, now.Buildings,
@@ -329,7 +331,32 @@ func changedHere(shared, was, now Document) Document {
 			}
 			return n
 		})
+	cover(&out)
 	return out
+}
+
+// cover grows each district to hold the buildings in it.
+func cover(d *Document) {
+	d.Districts = maps.Clone(d.Districts)
+	for _, key := range keysOf(d.Districts) {
+		district := d.Districts[key]
+		at := &district.Bounds
+		for _, lot := range keysOf(d.Buildings) {
+			b := d.Buildings[lot]
+			if b.DistrictID != district.ID {
+				continue
+			}
+			if b.Pos.X < at.X {
+				at.W, at.X = at.W+at.X-b.Pos.X, b.Pos.X
+			}
+			if b.Pos.Z < at.Z {
+				at.D, at.Z = at.D+at.Z-b.Pos.Z, b.Pos.Z
+			}
+			at.W = max(at.W, b.Pos.X+float64(b.Footprint.W)-at.X)
+			at.D = max(at.D, b.Pos.Z+float64(b.Footprint.D)-at.Z)
+		}
+		d.Districts[key] = district
+	}
 }
 
 // overlay applies to shared the entries that were added, changed or removed
