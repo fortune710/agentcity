@@ -30,9 +30,30 @@ func RedactString(s string) string {
 	out = tokenRE.ReplaceAllString(out, "[REDACTED]")
 	out = sessionRE.ReplaceAllString(out, `${1}[REDACTED]`)
 	if home, err := os.UserHomeDir(); err == nil && home != "" && home != "/" {
-		out = strings.ReplaceAll(out, home, "~")
+		out = replaceHome(out, home)
 	}
 	return out
+}
+
+// replaceHome writes home as "~", and leaves alone a folder beside it whose
+// name only starts the same way.
+func replaceHome(s, home string) string {
+	var b strings.Builder
+	for {
+		i := strings.Index(s, home)
+		if i < 0 {
+			b.WriteString(s)
+			return b.String()
+		}
+		rest := s[i+len(home):]
+		b.WriteString(s[:i])
+		if rest == "" || strings.IndexByte("/\\:\"' ,)]\n", rest[0]) >= 0 {
+			b.WriteString("~")
+		} else {
+			b.WriteString(home)
+		}
+		s = rest
+	}
 }
 
 // RedactFields drops file_content/source keys and scrubs secret values.
