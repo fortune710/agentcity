@@ -242,5 +242,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check the script that deploys on the VPS
+        run: scripts/deploy/test-remote-deploy.sh
       - name: Build and check the production stack
         run: scripts/deploy/smoke-stack.sh

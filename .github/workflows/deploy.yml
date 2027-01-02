@@ -1,0 +1,99 @@
+name: Production Deployment
+
+# Deploys main to the shared VPS after CI succeeds on a push to main. Same
+# pattern as the other projects on the host: SSH in, fast-forward the checkout at
+# /root/agentcity and (re)start the Compose project. The host HAProxy (managed
+# outside this repo) routes traffic to the loopback ports published by
+# compose.production.yaml. See docs/production-deployment.md.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    # Only deploy a green CI run that came from a push to main, or a manual run
+    # started from main.
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: agentcity-production-vps
+      cancel-in-progress: false
+    env:
+      DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Check out the tested revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Write the SSH identity and the production environment
+        # GitHub refuses secret names that start with GITHUB_, hence AGENTCITY_.
+        env:
+          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          VPS_SSH_TARGET: ${{ secrets.VPS_SSH_TARGET }}
+          SITE_ADDRESS: ${{ secrets.SITE_ADDRESS }}
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          SESSION_TOKEN_SECRET: ${{ secrets.SESSION_TOKEN_SECRET }}
+          GITHUB_OAUTH_CLIENT_ID: ${{ secrets.AGENTCITY_GITHUB_OAUTH_CLIENT_ID }}
+          GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.AGENTCITY_GITHUB_OAUTH_CLIENT_SECRET }}
+          POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
+          POSTHOG_HOST: ${{ secrets.POSTHOG_HOST }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          required=(VPS_SSH_PRIVATE_KEY VPS_SSH_KNOWN_HOSTS VPS_SSH_TARGET SITE_ADDRESS
+            MONGODB_URI SESSION_TOKEN_SECRET GITHUB_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_SECRET)
+          for name in "${required[@]}"; do
+            [[ -n "${!name}" ]] || { echo "::error::the production secret behind $name is not set"; exit 1; }
+          done
+          # The public hostname only: no scheme, port, or path.
+          [[ "$SITE_ADDRESS" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]
+          [[ "$VPS_SSH_TARGET" =~ ^[A-Za-z_][A-Za-z0-9_-]*@[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+
+          install -m 700 -d "$RUNNER_TEMP/ssh"
+          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" >"$RUNNER_TEMP/ssh/id"
+          printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" >"$RUNNER_TEMP/ssh/known_hosts"
+
+          # Single quotes make Compose take a value as it is written. A quote or
+          # a newline inside one would end it and let it add variables.
+          : >"$RUNNER_TEMP/production.env"
+          for name in SITE_ADDRESS MONGODB_URI SESSION_TOKEN_SECRET GITHUB_OAUTH_CLIENT_ID \
+            GITHUB_OAUTH_CLIENT_SECRET POSTHOG_PROJECT_TOKEN POSTHOG_HOST; do
+            case "${!name}" in
+              *$'\n'* | *$'\r'* | *\'*) echo "::error::$name contains a newline or a quote"; exit 1 ;;
+            esac
+            printf "%s='%s'\n" "$name" "${!name}" >>"$RUNNER_TEMP/production.env"
+          done
+
+      - name: Transfer the environment and deploy
+        env:
+          VPS_SSH_TARGET: ${{ secrets.VPS_SSH_TARGET }}
+          SITE_ADDRESS: ${{ secrets.SITE_ADDRESS }}
+        run: |
+          set -euo pipefail
+          vps=(ssh -i "$RUNNER_TEMP/ssh/id" -o BatchMode=yes -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts"
+            "$VPS_SSH_TARGET")
+          "${vps[@]}" 'umask 077; cd /root/agentcity && cat >.env.production.next && chmod 600 .env.production.next' \
+            <"$RUNNER_TEMP/production.env"
+          "${vps[@]}" bash -se -- "$DEPLOY_SHA" "$SITE_ADDRESS" <scripts/deploy/remote-deploy.sh
+
+      - name: Verify AgentCity through the shared public ingress
+        env:
+          SITE_ADDRESS: ${{ secrets.SITE_ADDRESS }}
+        run: scripts/deploy/verify-shared-ingress.sh
