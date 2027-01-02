@@ -1,6 +1,6 @@
 //go:build windows
 
-package daemon
+package filelock
 
 import (
 	"errors"
@@ -10,9 +10,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// lockFile takes an exclusive lock that the OS drops if the process dies.
+// Exclusive takes an exclusive lock that the OS drops if the process dies.
 // With wait false it returns ErrLocked when another process holds it.
-func lockFile(path string, wait bool) (func(), error) {
+func Exclusive(path string, wait bool) (func(), error) {
 	flags := uint32(windows.LOCKFILE_EXCLUSIVE_LOCK)
 	if !wait {
 		flags |= windows.LOCKFILE_FAIL_IMMEDIATELY
@@ -20,9 +20,9 @@ func lockFile(path string, wait bool) (func(), error) {
 	return lockRegion(path, flags)
 }
 
-// lockShared is for checking whether the exclusive lock is held: checks do not
+// Shared is for checking whether the exclusive lock is held: checks do not
 // get in each other's way. It returns ErrLocked when it is.
-func lockShared(path string) (func(), error) {
+func Shared(path string) (func(), error) {
 	return lockRegion(path, windows.LOCKFILE_FAIL_IMMEDIATELY)
 }
 

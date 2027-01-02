@@ -1,6 +1,6 @@
 //go:build !windows
 
-package daemon
+package filelock
 
 import (
 	"errors"
@@ -9,9 +9,9 @@ import (
 	"syscall"
 )
 
-// lockFile takes an exclusive advisory lock that the OS drops if the process
+// Exclusive takes an exclusive advisory lock that the OS drops if the process
 // dies. With wait false it returns ErrLocked when another process holds it.
-func lockFile(path string, wait bool) (func(), error) {
+func Exclusive(path string, wait bool) (func(), error) {
 	how := syscall.LOCK_EX
 	if !wait {
 		how |= syscall.LOCK_NB
@@ -19,9 +19,9 @@ func lockFile(path string, wait bool) (func(), error) {
 	return flock(path, how)
 }
 
-// lockShared is for checking whether the exclusive lock is held: checks do not
+// Shared is for checking whether the exclusive lock is held: checks do not
 // get in each other's way. It returns ErrLocked when it is.
-func lockShared(path string) (func(), error) {
+func Shared(path string) (func(), error) {
 	return flock(path, syscall.LOCK_SH|syscall.LOCK_NB)
 }
 

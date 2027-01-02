@@ -62,6 +62,9 @@ type state struct {
 type Options struct {
 	DryRun  bool // say what would happen: write and send nothing
 	Refresh bool // lay the city out from its files first
+	// StateDir keeps what must not live in the folder, such as the lock that lets
+	// one sync of it run at a time. Without it nothing is locked.
+	StateDir string
 }
 
 // run is one sync of one folder.
@@ -77,6 +80,14 @@ type run struct {
 
 // Sync brings the city in root and the server up to date with each other.
 func Sync(ctx context.Context, client *Client, root string, options Options) (Result, error) {
+	// Two first syncs at once would each make a city.
+	if !options.DryRun && options.StateDir != "" {
+		unlock, err := lockFolder(ctx, options.StateDir, root)
+		if err != nil {
+			return Result{}, err
+		}
+		defer unlock()
+	}
 	c, err := prepare(root, options)
 	if err != nil {
 		return Result{}, err
@@ -122,16 +133,25 @@ func prepare(root string, options Options) (*city.City, error) {
 
 func (r *run) sync(ctx context.Context) error {
 	id := r.folder.City.CityID
-	if id == "" {
+	// city.json is committed, so a checkout can take the id back out of it.
+	recalled := id == ""
+	if recalled {
+		if id = r.recall(); id == "" {
+			return r.create(ctx)
+		}
+		r.result.CityID = id
+	}
+	head, err := r.client.Head(ctx, id)
+	if recalled && errors.Is(err, ErrNotFound) { // gone, so there is nothing to duplicate
+		r.result.CityID = ""
 		return r.create(ctx)
+	}
+	if err != nil {
+		return err
 	}
 	last, known := r.load()
 	if known {
 		r.local = changedHere(last.Base, sameFiles(last.Seen, last.Base), sameFiles(r.folder.Doc, last.Base))
-	}
-	head, err := r.client.Head(ctx, id)
-	if err != nil {
-		return err
 	}
 	if known && head.Version == last.Version {
 		ops, err := Diff(last.Base, r.local)
@@ -235,8 +255,12 @@ func (r *run) finish(shared Document, version int64, action Action) error {
 	if err := r.writeCity(shared); err != nil {
 		return err
 	}
+	seen, err := r.adopted(shared)
+	if err != nil {
+		return err
+	}
 	raw, err := json.Marshal(state{
-		Server: r.client.Host, CityID: r.result.CityID, Version: version, Base: shared, Seen: r.folder.Doc,
+		Server: r.client.Host, CityID: r.result.CityID, Version: version, Base: shared, Seen: seen,
 	})
 	if err != nil {
 		return fmt.Errorf("save sync notes: %w", err)
@@ -254,6 +278,26 @@ func (r *run) writeCity(shared Document) error {
 	if err != nil {
 		return err
 	}
+	r.take(current, shared)
+	return citybuild.Write(r.root, current)
+}
+
+// adopted is the folder as it was read, with what has now been taken into it.
+// The next sync tells what changed here by comparing with this. Files added
+// while the server was asked are left out, so that they count as new then.
+func (r *run) adopted(shared Document) (Document, error) {
+	was := *r.folder.City
+	was.Buildings, was.Districts = slices.Clone(was.Buildings), slices.Clone(was.Districts)
+	r.take(&was, shared)
+	folder, err := r.folder.from.describe(r.root, &was)
+	if err != nil {
+		return Document{}, err
+	}
+	return folder.Doc, nil
+}
+
+// take moves into c what others have decided.
+func (r *run) take(current *city.City, shared Document) {
 	current.CityID = r.result.CityID
 	identity := func(b city.Building) string { return b.ID + "\x00" + deref(b.Path) }
 	keys := map[string]string{}
@@ -305,7 +349,6 @@ func (r *run) writeCity(shared Document) error {
 	if !reflect.DeepEqual(shared.Overrides, r.folder.Doc.Overrides) {
 		current.Overrides = shared.Overrides
 	}
-	return citybuild.Write(r.root, current)
 }
 
 // changedHere applies to the shared city what this folder changed since it was
@@ -377,8 +420,22 @@ func overlay[V any](shared, was, now map[string]V, same func(w, n V) bool, repla
 
 func (r *run) statePath() string { return filepath.Join(r.root, ".agentcity", stateName) }
 
+// recall is the id of the city this folder was last synced to on this server.
+func (r *run) recall() string {
+	s, ok := r.notes()
+	if !ok || s.Server != r.client.Host {
+		return ""
+	}
+	return s.CityID
+}
+
 // load reads the notes of the last sync of this city with this server.
 func (r *run) load() (state, bool) {
+	s, ok := r.notes()
+	return s, ok && s.Server == r.client.Host && s.CityID == r.result.CityID
+}
+
+func (r *run) notes() (state, bool) {
 	raw, err := pathutil.ReadRegular(r.statePath(), maxStateBytes)
 	if errors.Is(err, fs.ErrNotExist) {
 		return state{}, false
@@ -391,7 +448,7 @@ func (r *run) load() (state, bool) {
 		logging.L().Warn("sync.notes_unreadable", zap.String("event", "sync.notes_unreadable"), zap.Error(err))
 		return state{}, false
 	}
-	return s, s.Server == r.client.Host && s.CityID == r.result.CityID
+	return s, true
 }
 
 func (r *run) log(ctx context.Context, event string, baseVersion int64) {

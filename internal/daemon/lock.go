@@ -1,6 +1,8 @@
 package daemon
 
-import "errors"
+import "github.com/fortune710/agentcity/internal/filelock"
 
 // ErrLocked reports that another process holds the lock.
-var ErrLocked = errors.New("locked by another process")
+var ErrLocked = filelock.ErrLocked
+
+var lockFile, lockShared = filelock.Exclusive, filelock.Shared
