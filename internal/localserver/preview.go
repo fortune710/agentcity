@@ -16,17 +16,24 @@ const (
 )
 
 var secretNames = []string{
-	".npmrc", ".netrc", ".pypirc", "credentials", "credentials.json",
-	"secrets.json", "secrets.yaml", "secrets.yml", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
+	".npmrc", ".netrc", ".pypirc", ".git-credentials", ".htpasswd", "credentials", "credentials.json",
+	"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
 }
 
-var secretExtensions = []string{".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".tfvars"}
+var secretExtensions = []string{".env", ".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".tfvars", ".tfstate"}
+
+// secretData are the extensions that make a file called "secrets" a store of
+// them rather than source code that handles them.
+var secretData = []string{"", ".json", ".yaml", ".yml", ".toml", ".ini", ".properties", ".xml", ".txt"}
 
 // mayHoldSecrets judges a file by its name.
 func mayHoldSecrets(path string) bool {
 	name := strings.ToLower(filepath.Base(path))
-	return strings.HasPrefix(name, ".env") || slices.Contains(secretNames, name) ||
-		slices.Contains(secretExtensions, filepath.Ext(name))
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	return strings.HasPrefix(name, ".env") || strings.Contains(name, ".tfstate.") ||
+		slices.Contains(secretNames, name) || slices.Contains(secretExtensions, ext) ||
+		((stem == "secrets" || stem == "secret") && slices.Contains(secretData, ext))
 }
 
 // readPreview returns the start of a file of the city. Any local program can

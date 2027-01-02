@@ -239,7 +239,11 @@ func TestPreviewsNeverShowSecretsOrFollowLinksOut(t *testing.T) {
 	root := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "outside.txt")
 	require.NoError(t, os.WriteFile(outside, []byte("private"), 0o600))
-	paths := []string{"main.go", ".env", "deploy/.env.production", "tls/server.PEM", "id_ed25519", ".npmrc"}
+	paths := []string{
+		"main.go", ".env", "deploy/.env.production", "tls/server.PEM", "id_ed25519", ".npmrc",
+		"prod.env", "Secrets.env", "secrets.toml", "secret.txt", "secrets", ".git-credentials", ".htpasswd",
+		"infra/terraform.tfstate", "infra/terraform.tfstate.backup",
+	}
 	for _, p := range paths {
 		full := filepath.Join(root, filepath.FromSlash(p))
 		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o750))
