@@ -66,9 +66,8 @@ func (s *TokenStore) Save(host string, c Credential) (Location, error) {
 		// An older token must not stay behind in the file.
 		return InKeychain, s.edit(func(all map[string]Credential) { delete(all, host) })
 	}
-	if err := s.mark(host, false); err != nil {
-		return "", err
-	}
+	// A mark stays: the keychain may still hold an earlier sign-in, which only
+	// signing out with it unlocked removes.
 	return InFile, s.edit(func(all map[string]Credential) { all[host] = c })
 }
 
@@ -103,18 +102,19 @@ func (s *TokenStore) Load(host string) (Credential, error) {
 	return c, nil
 }
 
-// Delete forgets the credential for host.
+// Delete forgets the credential for host. It fails when the keychain may hold
+// one and will not give it up.
 func (s *TokenStore) Delete(host string) error {
 	err := withDeadline(keychainWait, func() error { return keyring.Delete(keychainService, host) })
+	if editErr := s.edit(func(all map[string]Credential) { delete(all, host) }); editErr != nil {
+		return editErr
+	}
 	// Without a keychain there is nothing in it to delete, but one that holds
-	// the token and will not give it up is a failure.
+	// a token and will not give it up is a failure.
 	if err != nil && !errors.Is(err, keyring.ErrNotFound) && s.marked(host) {
 		return locked(err)
 	}
-	if err := s.mark(host, false); err != nil {
-		return err
-	}
-	return s.edit(func(all map[string]Credential) { delete(all, host) })
+	return s.mark(host, false)
 }
 
 func locked(err error) error {

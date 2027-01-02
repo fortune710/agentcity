@@ -44,12 +44,11 @@ func HashToken(secret []byte, token string) string {
 // signedIn returns who sent r: nil without an Authorization header, and
 // errBadToken when the header does not carry a token of a signed-in device.
 func (d Deps) signedIn(r *http.Request) (*User, error) {
-	header := r.Header.Get("Authorization")
-	if header == "" {
+	if r.Header.Get("Authorization") == "" {
 		return nil, nil
 	}
-	scheme, token, found := strings.Cut(header, " ")
-	if !found || !strings.EqualFold(scheme, "Bearer") || token == "" || len(token) > maxTokenLen {
+	token, ok := bearerToken(r)
+	if !ok {
 		return nil, errBadToken
 	}
 	user, err := d.Users.UserByTokenHash(r.Context(), HashToken(d.SessionSecret, token))
@@ -57,6 +56,12 @@ func (d Deps) signedIn(r *http.Request) (*User, error) {
 		return nil, errBadToken
 	}
 	return user, err
+}
+
+func bearerToken(r *http.Request) (string, bool) {
+	scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
+	ok := found && strings.EqualFold(scheme, "Bearer") && token != "" && len(token) <= maxTokenLen
+	return token, ok
 }
 
 // access is what a request wants to do with a city.
@@ -157,7 +162,10 @@ func unauthorized(w http.ResponseWriter) {
 
 // serverError logs why a request failed and tells the client only that it did.
 func serverError(w http.ResponseWriter, r *http.Request, err error) {
-	logging.FromContext(r.Context()).Error("server.request_failed",
-		zap.String("event", "server.request_failed"), zap.Error(err))
+	fields := []zap.Field{zap.String("event", "server.request_failed"), zap.Error(err)}
+	if userID := infoOf(r.Context()).userID; userID != "" {
+		fields = append(fields, zap.String("user_id", userID))
+	}
+	logging.FromContext(r.Context()).Error("server.request_failed", fields...)
 	writeError(w, http.StatusInternalServerError, "internal", "something went wrong")
 }

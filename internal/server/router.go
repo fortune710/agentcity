@@ -33,12 +33,21 @@ type Deps struct {
 	SessionSecret []byte
 	// TrustedProxies are believed about who they forward for.
 	TrustedProxies []netip.Prefix
+
+	Accounts       Accounts
+	GitHub         TokenChecker
+	GitHubClientID string
+	// SignIns bounds exchanges more tightly than other requests, if set.
+	SignIns Limiter
 }
 
 // NewHandler returns the server's HTTP API.
 func NewHandler(d Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz(d))
+	mux.HandleFunc("GET /v1/auth/github/config", signInConfig(d))
+	mux.HandleFunc("POST /v1/auth/github/exchange", exchange(d))
+	mux.HandleFunc("POST /v1/auth/logout", signOut(d))
 	mux.HandleFunc("GET /v1/cities/{id}/head", forCity(d, readAccess, cityHead))
 	missing := func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")

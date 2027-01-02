@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest/observer"
 )
 
@@ -154,4 +155,18 @@ func TestAStoreFailureIsA500WithoutDetails(t *testing.T) {
 func TestTokensAreHashedWithTheServersSecret(t *testing.T) {
 	assert.Len(t, HashToken(testSecret, "t"), 64)
 	assert.NotEqual(t, HashToken(testSecret, "t"), HashToken([]byte("another secret"), "t"))
+}
+
+type brokenCities struct{ err error }
+
+func (b brokenCities) City(context.Context, string) (*City, error) { return nil, b.err }
+
+func TestAFailureAfterSignInSaysWhoItHappenedTo(t *testing.T) {
+	deps, logs, _ := cityOf(VisibilityPrivate)
+	deps.Cities = brokenCities{errors.New("connection lost")}
+	rec := serve(NewHandler(deps), http.MethodGet, "/v1/cities/"+testCityID+"/head", as("owner-token")...)
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	failed := logs.FilterMessage("server.request_failed").All()
+	require.Len(t, failed, 1)
+	assert.Equal(t, "usr_owner", failed[0].ContextMap()["user_id"])
 }

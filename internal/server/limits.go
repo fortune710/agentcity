@@ -36,6 +36,7 @@ var smallBody = bodyLimit{sent: 64 << 10, decoded: 64 << 10}
 
 const (
 	requestsPerWindow = 300
+	signInsPerWindow  = 20
 	requestWindow     = time.Minute
 	limiterTimeout    = time.Second
 )
@@ -138,21 +139,29 @@ type limited struct {
 func (l limited) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/v1/") {
 		l.warnOfUnnamedProxy(r)
-		wait, err := l.limiter.Allow(r.Context(), clientAddress(r, l.proxies))
-		switch {
-		case err != nil: // better to serve than to be down with Redis
-			logging.FromContext(r.Context()).Warn("server.ratelimit_unavailable",
-				zap.String("event", "server.ratelimit_unavailable"), zap.Error(err))
-		case wait > 0:
-			seconds := int(math.Ceil(wait.Seconds()))
-			w.Header().Set("Retry-After", strconv.Itoa(seconds))
-			logging.FromContext(r.Context()).Info("ratelimit.throttled",
-				zap.String("event", "ratelimit.throttled"), zap.Int("retry_after_s", seconds))
-			writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, try again later")
+		if throttled(w, r, l.limiter, clientAddress(r, l.proxies)) {
 			return
 		}
 	}
 	l.ServeMux.ServeHTTP(w, r)
+}
+
+// throttled counts a request for key and, when it is one too many, answers it.
+func throttled(w http.ResponseWriter, r *http.Request, limiter Limiter, key string) bool {
+	wait, err := limiter.Allow(r.Context(), key)
+	switch {
+	case err != nil: // better to serve than to be down with Redis
+		logging.FromContext(r.Context()).Warn("server.ratelimit_unavailable",
+			zap.String("event", "server.ratelimit_unavailable"), zap.Error(err))
+	case wait > 0:
+		seconds := int(math.Ceil(wait.Seconds()))
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		logging.FromContext(r.Context()).Info("ratelimit.throttled",
+			zap.String("event", "ratelimit.throttled"), zap.Int("retry_after_s", seconds))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, try again later")
+		return true
+	}
+	return false
 }
 
 // warnOfUnnamedProxy reports, once, what looks like a proxy that

@@ -30,7 +30,7 @@ func TestEnsureIndexesCreatesEveryCollectionAndIndex(t *testing.T) {
 		"users":         {{asc("githubId"), true}, {asc("deviceTokens.hash"), false}},
 		"cities":        {{asc("ownerId"), false}},
 		"buildings":     {{asc("cityId", "buildingId"), true}},
-		"metrics":       {{asc("cityId", "commitSha", "buildingId"), true}},
+		"metrics":       {{asc("cityId", "commitSha", "buildingId"), true}, {asc("cityId", "buildingId", "recordedAt"), false}},
 		"city_versions": {{bson.D{{Key: "cityId", Value: int32(1)}, {Key: "version", Value: int32(-1)}}, true}},
 	}
 	for collection, indexes := range want {
