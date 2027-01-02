@@ -163,3 +163,31 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
+      - name: Upload darwin snapshot archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: darwin-snapshot
+          path: dist/*_darwin_*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  # Runs the cross-compiled release build on macOS 26. Go 1.22 adds no LC_UUID
+  # load command. Releases still start because they are stamped with SDK 11.0
+  # (10.13 on amd64); dyld aborts the same binary when it is stamped with SDK 26.
+  macos-26-smoke:
+    name: macos-26-smoke
+    needs: build-and-goreleaser-snapshot
+    runs-on: macos-26
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: darwin-snapshot
+      - name: Run the darwin arm64 release build
+        env:
+          AGENTCITY_TELEMETRY: "off"
+        run: |
+          sw_vers
+          test "$(uname -m)" = "arm64"
+          tar -xzf agentcity_*_darwin_arm64.tar.gz agentcity
+          otool -l agentcity | grep -A4 -E 'LC_UUID|LC_BUILD_VERSION'
+          ./agentcity version

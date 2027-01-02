@@ -67,3 +67,36 @@ func TestAgentsMentionsMergeOrder(t *testing.T) {
 	require.Contains(t, text, "error-boundaries")
 	require.Contains(t, text, "no-array-index-key")
 }
+
+// setupGoVersion returns the go-version a workflow job passes to actions/setup-go.
+func setupGoVersion(t *testing.T, workflow, job string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", workflow))
+	require.NoError(t, err)
+
+	var doc struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Uses string            `yaml:"uses"`
+				With map[string]string `yaml:"with"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	require.NoError(t, yaml.Unmarshal(data, &doc))
+	for _, step := range doc.Jobs[job].Steps {
+		if strings.HasPrefix(step.Uses, "actions/setup-go@") {
+			return step.With["go-version"]
+		}
+	}
+	require.FailNow(t, "setup-go step not found", "%s job %s", workflow, job)
+	return ""
+}
+
+// The macOS smoke test in ci.yml only says something about releases if it runs a
+// binary built by the same Go version that release.yml uses.
+func TestCISmokeTestsReleaseToolchain(t *testing.T) {
+	release := setupGoVersion(t, "release.yml", "goreleaser")
+	snapshot := setupGoVersion(t, "ci.yml", "build-and-goreleaser-snapshot")
+	require.NotEmpty(t, release)
+	require.Equal(t, release, snapshot)
+}
