@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,7 +15,6 @@ import (
 	"github.com/fortune710/agentcity/internal/citybuild"
 	"github.com/fortune710/agentcity/internal/localserver"
 	"github.com/fortune710/agentcity/internal/metrics"
-	"github.com/fortune710/agentcity/internal/pathutil"
 	"github.com/fortune710/agentcity/internal/protocol"
 	"github.com/fortune710/agentcity/internal/watcher"
 )
@@ -46,6 +44,10 @@ type worker struct {
 
 	shown    localserver.City // what the server was last given; empty until built
 	reported string           // the last failure logged, so retries stay quiet
+	failures int              // failures in a row that trying again soon will not mend
+
+	last   *city.City // the city as last built
+	source []byte     // the city.json it was built from
 }
 
 func (w *worker) halt() {
@@ -97,7 +99,7 @@ func (s *supervisor) serve(ctx context.Context, w *worker, files *watcher.Watche
 		// written in a folder that is not watched.
 		var again <-chan time.Time
 		if w.shown.ID == "" {
-			again = time.After(s.opts.Poll)
+			again = time.After(retryDelay(s.opts.Poll, w.failures))
 		}
 		select {
 		case <-ctx.Done():
@@ -140,7 +142,7 @@ func (s *supervisor) watch(ctx context.Context, w *worker) *watcher.Watcher {
 		case <-ctx.Done():
 			return nil
 		case <-w.retry:
-		case <-time.After(s.opts.Poll):
+		case <-time.After(retryDelay(s.opts.Poll, w.failures)):
 		}
 	}
 }
@@ -177,12 +179,12 @@ func (s *supervisor) publish(ctx context.Context, w *worker, files *watcher.Watc
 		return
 	}
 	defer func() { <-s.build }()
-	built, fileMetrics, err := s.buildCity(w.city)
+	built, fileMetrics, err := s.buildCity(w)
 	if err != nil {
 		s.failedCity(w, "build city", err)
 		return
 	}
-	w.reported = ""
+	w.reported, w.failures = "", 0
 	view := localserver.City{
 		ID: viewID(w.city.Path), Name: built.Name, Root: w.city.Path, CityID: built.CityID,
 		Snapshot: citybuild.Snapshot(built, fileMetrics), Moves: files,
@@ -203,29 +205,45 @@ func (s *supervisor) publish(ctx context.Context, w *worker, files *watcher.Watc
 	}
 }
 
+// maxRetry is the longest wait between tries of a city that keeps failing.
+const maxRetry = 5 * time.Minute
+
+// retryDelay is poll while what is missing may just reappear, and doubles with
+// each failure that costs a walk of the whole folder.
+func retryDelay(poll time.Duration, failures int) time.Duration {
+	return max(poll, min(poll<<min(failures, 16), maxRetry))
+}
+
 // buildCity lays the city out and saves it. city.json can change meanwhile, by a
 // rename, a pin or `replan`, so the city is then built again from the new file
 // instead of overwriting it.
-func (s *supervisor) buildCity(c City) (*city.City, map[string]metrics.FileMetrics, error) {
+func (s *supervisor) buildCity(w *worker) (*city.City, map[string]metrics.FileMetrics, error) {
+	c := w.city
 	file := cityFile(c.Path)
 	for attempt := 1; ; attempt++ {
-		before, err := pathutil.ReadFile(file)
+		before, err := readCityFile(file)
 		if err != nil {
-			return nil, nil, fmt.Errorf("read city.json: %w", err)
+			return nil, nil, err
 		}
 		previous, err := city.ParseCityJSON(before)
 		if err != nil {
 			return nil, nil, err
 		}
+		// An unchanged file does not hold what was built from it in a folder that
+		// is only read, so that is carried on: files keep their buildings.
+		if w.last != nil && bytes.Equal(before, w.source) {
+			previous = w.last
+		}
 		built, _, fileMetrics, err := rebuild(c.Path, previous)
 		if err != nil {
 			return nil, nil, err
 		}
+		w.last, w.source = built, before
 		// A folder the user never added is only looked at, not written to.
 		if c.Source == SourceDiscovery {
 			return built, fileMetrics, nil
 		}
-		now, err := pathutil.ReadFile(file)
+		now, err := readCityFile(file)
 		switch {
 		case err != nil:
 			return built, fileMetrics, nil // gone, as on another branch

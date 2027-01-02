@@ -14,6 +14,7 @@ import (
 
 	"github.com/fortune710/agentcity/internal/gitutil"
 	"github.com/fortune710/agentcity/internal/logging"
+	"github.com/fortune710/agentcity/internal/pathutil"
 )
 
 // File is a discovered code/text file.
@@ -39,7 +40,7 @@ func Scan(root string) ([]File, error) {
 	if gitutil.IsRepo(abs) && gitutil.GitAvailable() {
 		listed, err := gitutil.LSFiles(abs)
 		if err == nil {
-			candidates = listed
+			candidates = underFolders(abs, listed)
 		}
 	}
 	if candidates == nil {
@@ -80,6 +81,27 @@ func Scan(root string) ([]File, error) {
 		zap.Int64("duration_ms", time.Since(start).Milliseconds()),
 	)
 	return files, nil
+}
+
+// underFolders drops listed files whose folder is no longer inside root. Git's
+// index still names a file after a folder above it has become a link elsewhere.
+// walkFS needs no such check: it never goes through a link.
+func underFolders(root string, rels []string) []string {
+	real := pathutil.Resolve(root)
+	inside := map[string]bool{}
+	kept := rels[:0]
+	for _, rel := range rels {
+		dir := filepath.Dir(filepath.Join(root, filepath.FromSlash(rel)))
+		ok, seen := inside[dir]
+		if !seen {
+			_, ok = pathutil.Within(real, pathutil.Resolve(dir))
+			inside[dir] = ok
+		}
+		if ok {
+			kept = append(kept, rel)
+		}
+	}
+	return kept
 }
 
 func walkFS(root string, ignorer *IgnoreMatcher) ([]string, error) {

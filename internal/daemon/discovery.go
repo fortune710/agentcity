@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/fortune710/agentcity/internal/city"
 	"github.com/fortune710/agentcity/internal/logging"
+	"github.com/fortune710/agentcity/internal/pathutil"
 )
 
 const (
@@ -169,27 +169,11 @@ func (s *scan) throttle(ctx context.Context) error {
 	return s.opts.Sleep(ctx, s.opts.Pause)
 }
 
-// readCityFile reads a city.json that a scanned folder offers. It refuses
-// pipes, devices and huge files, which could stall or exhaust the daemon.
+// readCityFile reads a city.json that a folder offers.
 func readCityFile(path string) ([]byte, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, fmt.Errorf("stat city.json: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("city.json is not a regular file")
-	}
-	f, err := os.Open(path) // #nosec G304 -- a city.json under a scan root
-	if err != nil {
-		return nil, fmt.Errorf("open city.json: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, maxCityFileBytes+1))
+	data, err := pathutil.ReadRegular(path, maxCityFileBytes)
 	if err != nil {
 		return nil, fmt.Errorf("read city.json: %w", err)
-	}
-	if len(data) > maxCityFileBytes {
-		return nil, errors.New("city.json is too large")
 	}
 	return data, nil
 }
