@@ -137,6 +137,40 @@ describe("presenceStore", () => {
     expect(FakeSocket.last.sent).toEqual([{ type: "presence.update", pos: { x: 5, z: 5 } }]);
   });
 
+  it("keeps backing off while the server takes connections only to drop them", () => {
+    connected();
+    for (const wait of [1_000, 2_000, 5_000]) {
+      const count = FakeSocket.all.length;
+      FakeSocket.last.close(1013);
+      vi.advanceTimersByTime(wait - 1);
+      expect(FakeSocket.all).toHaveLength(count);
+      vi.advanceTimersByTime(1);
+      expect(FakeSocket.all).toHaveLength(count + 1);
+      FakeSocket.last.open();
+    }
+    vi.advanceTimersByTime(10_000); // a connection that holds starts the count again
+    const count = FakeSocket.all.length;
+    FakeSocket.last.close(1006);
+    vi.advanceTimersByTime(1_000);
+    expect(FakeSocket.all).toHaveLength(count + 1);
+  });
+
+  // The page must then stop showing a city this user may no longer see.
+  it("says when the server ends this user's access, and not otherwise", () => {
+    const ended = vi.fn();
+    const Socket = FakeSocket as unknown as typeof WebSocket;
+    const store = createPresenceStore(URL, "octocat", Socket, ended);
+    store.connect();
+    FakeSocket.last.open();
+    FakeSocket.last.close(1006);
+    expect(ended).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_000);
+    FakeSocket.last.open();
+    FakeSocket.last.close(1008);
+    expect(ended).toHaveBeenCalledOnce();
+    store.close();
+  });
+
   it("stays away when access has ended or the page has closed it", () => {
     const store = connected();
     FakeSocket.last.close(1008);

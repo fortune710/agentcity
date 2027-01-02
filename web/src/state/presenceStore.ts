@@ -35,6 +35,8 @@ const SEND_EVERY_MS = 100;
 const STALE_MS = 25_000;
 const SWEEP_MS = 5_000;
 const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
+/** A connection that holds this long was a good one. */
+const STEADY_MS = 5_000;
 /** What the server closes with when the city may no longer be seen. */
 const ACCESS_ENDED = 1008;
 
@@ -149,17 +151,22 @@ function createSender(socket: () => WebSocket | null) {
   };
 }
 
-/** self is the signed-in user, who is not shown to themselves. */
+/**
+ * self is the signed-in user, who is not shown to themselves. onAccessEnded is
+ * called when the server says this user may no longer see the city.
+ */
 export function createPresenceStore(
   url: string,
   self: string,
   Socket: typeof WebSocket = WebSocket,
+  onAccessEnded: () => void = () => undefined,
 ): PresenceStore {
   const roster = createRoster();
   let socket: WebSocket | null = null;
   const sender = createSender(() => socket);
   let retry: ReturnType<typeof setTimeout> | undefined;
   let sweep: ReturnType<typeof setInterval> | undefined;
+  let steady: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
 
   const hear = (data: unknown) => {
@@ -174,7 +181,10 @@ export function createPresenceStore(
     const next = new Socket(url);
     socket = next;
     next.onopen = () => {
-      failures = 0;
+      // Not at once: a server too busy to keep us accepts and then closes.
+      steady = setTimeout(() => {
+        failures = 0;
+      }, STEADY_MS);
       logger.info("presence.ws_connected");
       sender.again();
     };
@@ -183,9 +193,13 @@ export function createPresenceStore(
     };
     next.onclose = (event) => {
       socket = null;
+      clearTimeout(steady);
       roster.clear();
       logger.info("presence.ws_disconnected", { code: event.code });
-      if (event.code === ACCESS_ENDED) return;
+      if (event.code === ACCESS_ENDED) {
+        onAccessEnded();
+        return;
+      }
       retry = setTimeout(open, RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]);
       failures += 1;
     };
@@ -200,6 +214,7 @@ export function createPresenceStore(
     },
     close: () => {
       clearTimeout(retry);
+      clearTimeout(steady);
       clearInterval(sweep);
       sender.stop();
       const last = socket;
