@@ -37,10 +37,15 @@ func sharedCity(cmd *cobra.Command, host string, path []string) (*citysync.Clien
 
 // explainMembers says what the user can do about a refusal.
 func explainMembers(err error, host, cityID string) error {
-	if errors.Is(err, citysync.ErrForbidden) {
+	switch {
+	case errors.Is(err, citysync.ErrForbidden):
 		return fmt.Errorf("only the owner of city %s can manage its members: %w", cityID, err)
+	case errors.Is(err, citysync.ErrNoSuchUser):
+		return err // the server's message says what to do
+	case errors.Is(err, citysync.ErrUnauthorized), errors.Is(err, citysync.ErrNotFound):
+		return explainSync(err, host, cityID, "")
 	}
-	return explainSync(err, host, cityID, "")
+	return fmt.Errorf("members: %w", err)
 }
 
 // printable keeps what a server sends from steering the user's terminal.

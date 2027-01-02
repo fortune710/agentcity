@@ -100,6 +100,7 @@ func TestMembersCommand(t *testing.T) {
 
 	_, err = execute(t, "members", "add", "nobody", root)
 	require.ErrorIs(t, err, citysync.ErrNoSuchUser)
+	assert.NotContains(t, err.Error(), "sync:")
 	_, err = execute(t, "members", "add", "mona", root, "--role", "admin")
 	require.ErrorContains(t, err, "editor or viewer")
 	_, err = execute(t, "members", "add", "mona", t.TempDir())
