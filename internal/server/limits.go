@@ -12,8 +12,10 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -22,24 +24,36 @@ import (
 	"github.com/fortune710/agentcity/internal/logging"
 )
 
-const (
-	maxBodyBytes    = 4 << 20  // as sent
-	maxDecodedBytes = 16 << 20 // after decompression
+// bodyLimit bounds one request body, as sent and after decompression.
+type bodyLimit struct {
+	sent    int64
+	decoded int
+}
 
+// smallBody is what a route takes unless it says otherwise, so that an
+// anonymous or careless request cannot make the server hold much.
+var smallBody = bodyLimit{sent: 64 << 10, decoded: 64 << 10}
+
+const (
 	requestsPerWindow = 300
 	requestWindow     = time.Minute
 	limiterTimeout    = time.Second
 )
 
-// readJSON decodes a request body of JSON, plain or gzipped, into v. When it
+// readJSON decodes a small request body of JSON into v, like readBody.
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	return readBody(w, r, v, smallBody)
+}
+
+// readBody decodes a request body of JSON, plain or gzipped, into v. When it
 // cannot, it answers the request and returns false. Requiring the content type
 // also keeps plain HTML forms from posting to the API.
-func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+func readBody(w http.ResponseWriter, r *http.Request, v any, limit bodyLimit) bool {
 	if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != "application/json" {
 		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "send application/json")
 		return false
 	}
-	body := io.Reader(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	body := io.Reader(http.MaxBytesReader(w, r.Body, limit.sent))
 	switch r.Header.Get("Content-Encoding") {
 	case "", "identity":
 	case "gzip":
@@ -55,11 +69,11 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	// One byte over the limit is enough to know, however far it would go on.
-	raw, err := io.ReadAll(io.LimitReader(body, maxDecodedBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(body, int64(limit.decoded)+1))
 	switch {
 	case err != nil:
 		badBody(w, err)
-	case len(raw) > maxDecodedBytes:
+	case len(raw) > limit.decoded:
 		tooLarge(w)
 	case json.Unmarshal(raw, v) != nil:
 		writeError(w, http.StatusBadRequest, "bad_request", "the body is not the expected JSON")
@@ -117,11 +131,14 @@ func (l redisLimiter) Allow(ctx context.Context, key string) (time.Duration, err
 type limited struct {
 	*http.ServeMux
 	limiter Limiter
+	proxies []netip.Prefix
+	warn    *sync.Once
 }
 
 func (l limited) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/v1/") {
-		wait, err := l.limiter.Allow(r.Context(), clientAddress(r))
+		l.warnOfUnnamedProxy(r)
+		wait, err := l.limiter.Allow(r.Context(), clientAddress(r, l.proxies))
 		switch {
 		case err != nil: // better to serve than to be down with Redis
 			logging.FromContext(r.Context()).Warn("server.ratelimit_unavailable",
@@ -138,24 +155,46 @@ func (l limited) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	l.ServeMux.ServeHTTP(w, r)
 }
 
-// clientAddress tells clients apart for rate limiting. X-Forwarded-For is only
-// believed from a proxy on a private network, and only for the hop it added.
-func clientAddress(r *http.Request) string {
+// warnOfUnnamedProxy reports, once, what looks like a proxy that
+// TRUSTED_PROXIES leaves out: everyone behind it then shares one limit.
+func (l limited) warnOfUnnamedProxy(r *http.Request) {
+	peer, ok := peerAddress(r)
+	if !ok || !peer.IsPrivate() || trusted(peer, l.proxies) || r.Header.Get("X-Forwarded-For") == "" {
+		return
+	}
+	l.warn.Do(func() {
+		logging.FromContext(r.Context()).Warn("server.forwarded_header_ignored",
+			zap.String("event", "server.forwarded_header_ignored"), zap.String("peer", peer.String()),
+			zap.String("detail", "set TRUSTED_PROXIES if this is the proxy"))
+	})
+}
+
+func peerAddress(r *http.Request) (netip.Addr, bool) {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
 	ip, err := netip.ParseAddr(host)
-	if err != nil {
-		return host
+	return ip.Unmap(), err == nil
+}
+
+func trusted(ip netip.Addr, proxies []netip.Prefix) bool {
+	return slices.ContainsFunc(proxies, func(p netip.Prefix) bool { return p.Contains(ip) })
+}
+
+// clientAddress tells clients apart for rate limiting. X-Forwarded-For is only
+// believed from a named proxy, and only for the hop it added.
+func clientAddress(r *http.Request, proxies []netip.Prefix) string {
+	ip, ok := peerAddress(r)
+	if !ok {
+		return r.RemoteAddr
 	}
-	if ip.IsLoopback() || ip.IsPrivate() {
+	if trusted(ip, proxies) {
 		hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 		if last, err := netip.ParseAddr(strings.TrimSpace(hops[len(hops)-1])); err == nil {
-			ip = last
+			ip = last.Unmap()
 		}
 	}
-	ip = ip.Unmap()
 	if ip.Is6() {
 		if prefix, err := ip.Prefix(64); err == nil { // one customer holds a /64
 			ip = prefix.Addr()

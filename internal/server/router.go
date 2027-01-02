@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -30,6 +31,8 @@ type Deps struct {
 	Cities        Cities
 	Limiter       Limiter
 	SessionSecret []byte
+	// TrustedProxies are believed about who they forward for.
+	TrustedProxies []netip.Prefix
 }
 
 // NewHandler returns the server's HTTP API.
@@ -42,7 +45,7 @@ func NewHandler(d Deps) http.Handler {
 	}
 	mux.HandleFunc("/v1/", missing)
 	mux.HandleFunc("/", missing)
-	return instrument(d.Log, limited{ServeMux: mux, limiter: d.Limiter})
+	return instrument(d.Log, limited{ServeMux: mux, limiter: d.Limiter, proxies: d.TrustedProxies, warn: new(sync.Once)})
 }
 
 // cityHead lets a client see whether it has the latest version of a city.

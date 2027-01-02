@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -29,6 +30,7 @@ func TestLoadConfig(t *testing.T) {
 		"PORT":                 "9000", "MONGODB_URI": "mongodb://db", "MONGODB_DATABASE": "city",
 		"REDIS_URL": "redis://cache", "LOG_LEVEL": "debug",
 		"POSTHOG_PROJECT_TOKEN": "phc_x", "POSTHOG_HOST": "https://eu.i.posthog.com",
+		"TRUSTED_PROXIES": "172.18.0.0/16, 127.0.0.1,::1",
 	}
 	cfg, err = LoadConfig(getenv(full))
 	require.NoError(t, err)
@@ -36,13 +38,20 @@ func TestLoadConfig(t *testing.T) {
 	assert.Equal(t, "city", cfg.MongoDatabase)
 	assert.Equal(t, "phc_x", cfg.PostHogToken)
 	assert.Equal(t, "https://eu.i.posthog.com", cfg.PostHogHost)
+	assert.Equal(t, []netip.Prefix{
+		netip.MustParsePrefix("172.18.0.0/16"), netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("::1/128"),
+	}, cfg.TrustedProxies)
 }
 
 func TestLoadConfigNamesWhatIsWrong(t *testing.T) {
 	for name, vars := range map[string]map[string]string{
 		"MONGODB_URI": {"REDIS_URL": "redis://cache"},
 		"REDIS_URL":   {"MONGODB_URI": "mongodb://secret@db"},
-		"PORT":        {"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache", "PORT": "70000"},
+		"TRUSTED_PROXIES": {
+			"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache", "TRUSTED_PROXIES": "caddy",
+			"SESSION_TOKEN_SECRET": strings.Repeat("x", 32),
+		},
+		"PORT": {"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache", "PORT": "70000"},
 		"SESSION_TOKEN_SECRET": {
 			"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache", "SESSION_TOKEN_SECRET": "secret-too-short",
 		},

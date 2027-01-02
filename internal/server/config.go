@@ -3,7 +3,9 @@ package server
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"strconv"
+	"strings"
 )
 
 const minSecretLen = 32
@@ -18,6 +20,8 @@ type Config struct {
 	PostHogToken  string
 	PostHogHost   string
 	SessionSecret string // keys the hashes of session tokens
+	// TrustedProxies may say who a request is from, in X-Forwarded-For.
+	TrustedProxies []netip.Prefix
 }
 
 // LoadConfig reads the environment. Errors name variables and never their values.
@@ -50,7 +54,30 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if len(cfg.SessionSecret) < minSecretLen {
 		return Config{}, fmt.Errorf("SESSION_TOKEN_SECRET must be at least %d characters", minSecretLen)
 	}
+	if cfg.TrustedProxies, err = proxies(getenv("TRUSTED_PROXIES")); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+// proxies reads a comma-separated list of addresses and networks.
+func proxies(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, item := range strings.Split(list, ",") {
+		if item = strings.TrimSpace(item); item == "" {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(item)
+		if err != nil {
+			addr, err := netip.ParseAddr(item)
+			if err != nil {
+				return nil, errors.New("TRUSTED_PROXIES must list addresses or networks such as 172.18.0.0/16")
+			}
+			prefix = netip.PrefixFrom(addr, addr.BitLen())
+		}
+		out = append(out, prefix.Masked())
+	}
+	return out, nil
 }
 
 // Port is the port the server listens on: PORT, or 8080.
