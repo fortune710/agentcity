@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -24,7 +25,24 @@ func sleeper(number string) Spec {
 	}
 }
 
-// processes lists "pid command" of the running processes that hold number.
+// The runner's own /tmp/provjobd502632181 holds "3218". Taking it for ours
+// killed the runner.
+func TestOnlyTheSleepersOwnProcessesAreMatched(t *testing.T) {
+	assert.True(t, startedBySleeper("4288 sleep 3218", "3218"))
+	assert.True(t, startedBySleeper("4287 /bin/sh -c trap 'sleep 5; exit 0' TERM; sleep 3218 & wait", "3218"))
+	assert.True(t, startedBySleeper(`120 "C:\Windows\System32\PING.EXE" -n 3218 127.0.0.1`, "3218"))
+	assert.False(t, startedBySleeper("1936 /tmp/provjobd502632181", "3218"))
+	assert.False(t, startedBySleeper("3218 /usr/bin/other", "3218"))
+	assert.False(t, startedBySleeper("9 sleep 32180", "3218"))
+}
+
+// startedBySleeper reports whether a process line is one that sleeper(number)
+// starts. The test kills what this matches, so the digits alone are not enough.
+func startedBySleeper(line, number string) bool {
+	return regexp.MustCompile(`(?:sleep|-n) ` + number + `(?:\s|$)`).MatchString(line)
+}
+
+// processes lists "pid command" of the running processes of sleeper(number).
 func processes(t *testing.T, number string) []string {
 	t.Helper()
 	cmd := exec.Command("ps", "-ax", "-o", "pid=,command=")
@@ -32,7 +50,7 @@ func processes(t *testing.T, number string) []string {
 	require.NoError(t, err)
 	var found []string
 	for _, line := range strings.Split(string(out), "\n") {
-		if strings.Contains(line, number) {
+		if startedBySleeper(strings.TrimSpace(line), number) {
 			found = append(found, strings.TrimSpace(line))
 		}
 	}
