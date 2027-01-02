@@ -25,7 +25,7 @@ func (p pinger) Ping(context.Context) error { return p.err }
 
 func testDeps() (Deps, *observer.ObservedLogs) {
 	core, logs := observer.New(zap.DebugLevel)
-	return Deps{Log: zap.New(core), Mongo: pinger{}, Redis: pinger{}}, logs
+	return Deps{Log: zap.New(core), Mongo: pinger{}, Redis: pinger{}, Limiter: &counting{}}, logs
 }
 
 func serve(h http.Handler, method, target string, headers ...string) *httptest.ResponseRecorder {

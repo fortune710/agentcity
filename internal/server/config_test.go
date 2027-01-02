@@ -1,6 +1,8 @@
 package server
 
 import (
+	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,18 +14,23 @@ func getenv(vars map[string]string) func(string) string {
 }
 
 func TestLoadConfig(t *testing.T) {
-	required := map[string]string{"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache:6379"}
+	secret := strings.Repeat("s", 32)
+	required := map[string]string{
+		"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache:6379", "SESSION_TOKEN_SECRET": secret,
+	}
 	cfg, err := LoadConfig(getenv(required))
 	require.NoError(t, err)
 	assert.Equal(t, Config{
 		Port: 8080, MongoURI: "mongodb://db", MongoDatabase: "agentcity",
-		RedisURL: "redis://cache:6379", LogLevel: "info",
+		RedisURL: "redis://cache:6379", LogLevel: "info", SessionSecret: secret,
 	}, cfg)
 
 	full := map[string]string{
-		"PORT": "9000", "MONGODB_URI": "mongodb://db", "MONGODB_DATABASE": "city",
+		"SESSION_TOKEN_SECRET": secret,
+		"PORT":                 "9000", "MONGODB_URI": "mongodb://db", "MONGODB_DATABASE": "city",
 		"REDIS_URL": "redis://cache", "LOG_LEVEL": "debug",
 		"POSTHOG_PROJECT_TOKEN": "phc_x", "POSTHOG_HOST": "https://eu.i.posthog.com",
+		"TRUSTED_PROXIES": "172.18.0.0/16, 127.0.0.1,::1",
 	}
 	cfg, err = LoadConfig(getenv(full))
 	require.NoError(t, err)
@@ -31,13 +38,35 @@ func TestLoadConfig(t *testing.T) {
 	assert.Equal(t, "city", cfg.MongoDatabase)
 	assert.Equal(t, "phc_x", cfg.PostHogToken)
 	assert.Equal(t, "https://eu.i.posthog.com", cfg.PostHogHost)
+	assert.Equal(t, []netip.Prefix{
+		netip.MustParsePrefix("172.18.0.0/16"), netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("::1/128"),
+	}, cfg.TrustedProxies)
+}
+
+func TestTrustedProxiesWrittenAsIPv4InIPv6(t *testing.T) {
+	// A peer's address is unmapped before it is compared.
+	got, err := proxies("::ffff:172.18.0.3, ::ffff:172.19.0.0/112")
+	require.NoError(t, err)
+	assert.Equal(t, []netip.Prefix{
+		netip.MustParsePrefix("172.18.0.3/32"), netip.MustParsePrefix("172.19.0.0/16"),
+	}, got)
+
+	_, err = proxies("::ffff:0.0.0.0/64")
+	require.ErrorContains(t, err, "TRUSTED_PROXIES", "that is far more than IPv4")
 }
 
 func TestLoadConfigNamesWhatIsWrong(t *testing.T) {
 	for name, vars := range map[string]map[string]string{
 		"MONGODB_URI": {"REDIS_URL": "redis://cache"},
 		"REDIS_URL":   {"MONGODB_URI": "mongodb://secret@db"},
-		"PORT":        {"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache", "PORT": "70000"},
+		"TRUSTED_PROXIES": {
+			"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache", "TRUSTED_PROXIES": "caddy",
+			"SESSION_TOKEN_SECRET": strings.Repeat("x", 32),
+		},
+		"PORT": {"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache", "PORT": "70000"},
+		"SESSION_TOKEN_SECRET": {
+			"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache", "SESSION_TOKEN_SECRET": "secret-too-short",
+		},
 	} {
 		_, err := LoadConfig(getenv(vars))
 		require.ErrorContains(t, err, name)

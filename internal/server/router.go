@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -25,18 +26,33 @@ type Deps struct {
 	Log   *zap.Logger
 	Mongo Pinger
 	Redis Pinger
+
+	Users         Users
+	Cities        Cities
+	Limiter       Limiter
+	SessionSecret []byte
+	// TrustedProxies are believed about who they forward for.
+	TrustedProxies []netip.Prefix
 }
 
 // NewHandler returns the server's HTTP API.
 func NewHandler(d Deps) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz(d))
+	mux.HandleFunc("GET /v1/cities/{id}/head", forCity(d, readAccess, cityHead))
 	missing := func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	}
 	mux.HandleFunc("/v1/", missing)
 	mux.HandleFunc("/", missing)
-	return instrument(d.Log, mux)
+	return instrument(d.Log, limited{ServeMux: mux, limiter: d.Limiter, proxies: d.TrustedProxies, warn: new(sync.Once)})
+}
+
+// cityHead lets a client see whether it has the latest version of a city.
+func cityHead(w http.ResponseWriter, _ *http.Request, c *City, _ *User) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"cityId": c.ID, "version": c.Version, "layoutHash": c.LayoutHash, "commitSha": c.CommitSHA,
+	})
 }
 
 func healthz(d Deps) http.HandlerFunc {

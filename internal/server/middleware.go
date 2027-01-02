@@ -54,6 +54,31 @@ func (r *recorder) Write(b []byte) (int, error) {
 // Unwrap lets http.ResponseController reach the connection.
 func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
+// requestInfo is what a handler learns about a request, for the line that is
+// logged when it ends.
+type requestInfo struct{ userID, cityID string }
+
+type infoKey struct{}
+
+// infoOf returns the request's info. Outside a request it is a throwaway.
+func infoOf(ctx context.Context) *requestInfo {
+	if info, ok := ctx.Value(infoKey{}).(*requestInfo); ok {
+		return info
+	}
+	return &requestInfo{}
+}
+
+func (i *requestInfo) fields() []zap.Field {
+	var fields []zap.Field
+	if i.userID != "" {
+		fields = append(fields, zap.String("user_id", i.userID))
+	}
+	if i.cityID != "" {
+		fields = append(fields, zap.String("city_id", i.cityID))
+	}
+	return fields
+}
+
 // instrument gives each request its ids and logger, turns a panic into a 500,
 // and logs the outcome. Query strings and bodies are never logged.
 func instrument(log *zap.Logger, next http.Handler) http.Handler {
@@ -65,7 +90,8 @@ func instrument(log *zap.Logger, next http.Handler) http.Handler {
 			requestID = randomHex(16)
 		}
 		ctx = logging.WithRequestID(ctx, requestID)
-		r = r.WithContext(ctx)
+		info := &requestInfo{}
+		r = r.WithContext(context.WithValue(ctx, infoKey{}, info))
 
 		header := w.Header()
 		header.Set("X-Request-Id", requestID)
@@ -89,7 +115,7 @@ func instrument(log *zap.Logger, next http.Handler) http.Handler {
 					defer panic(http.ErrAbortHandler)
 				}
 			}
-			logRequest(logging.FromContext(ctx), r.Method, route, rec.status, time.Since(start))
+			logRequest(logging.FromContext(ctx).With(info.fields()...), r.Method, route, rec.status, time.Since(start))
 		}()
 		next.ServeHTTP(rec, r)
 	})
@@ -112,7 +138,9 @@ func requestContext(log *zap.Logger, r *http.Request) context.Context {
 
 // routeOf names the pattern that serves r, which is safe to log.
 func routeOf(next http.Handler, r *http.Request) string {
-	mux, ok := next.(*http.ServeMux)
+	mux, ok := next.(interface {
+		Handler(*http.Request) (http.Handler, string)
+	})
 	if !ok {
 		return ""
 	}

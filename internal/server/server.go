@@ -35,6 +35,7 @@ func openRedis(ctx context.Context, url string) (*redis.Client, error) {
 	if err != nil {
 		return nil, errors.New("REDIS_URL is not a redis:// or rediss:// address") // err quotes the value
 	}
+	opts.ContextTimeoutEnabled = true // so that a deadline also bounds a hung connection
 	client := redis.NewClient(opts)
 	if err := client.Ping(ctx).Err(); err != nil {
 		_ = client.Close()
@@ -68,7 +69,11 @@ func Run(ctx context.Context, cfg Config, log *zap.Logger) error {
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
-	return serveUntil(ctx, log, listener, NewHandler(Deps{Log: log, Mongo: store, Redis: redisPinger{cache}}))
+	return serveUntil(ctx, log, listener, NewHandler(Deps{
+		Log: log, Mongo: store, Redis: redisPinger{cache}, Users: store, Cities: store,
+		Limiter:       redisLimiter{client: cache, limit: requestsPerWindow, window: requestWindow},
+		SessionSecret: []byte(cfg.SessionSecret), TrustedProxies: cfg.TrustedProxies,
+	}))
 }
 
 func serveUntil(ctx context.Context, log *zap.Logger, listener net.Listener, handler http.Handler) error {

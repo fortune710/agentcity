@@ -3,8 +3,12 @@ package server
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"strconv"
+	"strings"
 )
+
+const minSecretLen = 32
 
 // Config is what the server reads from its environment.
 type Config struct {
@@ -15,6 +19,9 @@ type Config struct {
 	LogLevel      string
 	PostHogToken  string
 	PostHogHost   string
+	SessionSecret string // keys the hashes of session tokens
+	// TrustedProxies may say who a request is from, in X-Forwarded-For.
+	TrustedProxies []netip.Prefix
 }
 
 // LoadConfig reads the environment. Errors name variables and never their values.
@@ -32,6 +39,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		LogLevel:      or("LOG_LEVEL", "info"),
 		PostHogToken:  getenv("POSTHOG_PROJECT_TOKEN"),
 		PostHogHost:   getenv("POSTHOG_HOST"),
+		SessionSecret: getenv("SESSION_TOKEN_SECRET"),
 	}
 	var err error
 	if cfg.Port, err = Port(getenv); err != nil {
@@ -43,7 +51,41 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if cfg.RedisURL == "" {
 		return Config{}, errors.New("REDIS_URL is not set")
 	}
+	if len(cfg.SessionSecret) < minSecretLen {
+		return Config{}, fmt.Errorf("SESSION_TOKEN_SECRET must be at least %d characters", minSecretLen)
+	}
+	if cfg.TrustedProxies, err = proxies(getenv("TRUSTED_PROXIES")); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+// proxies reads a comma-separated list of addresses and networks.
+func proxies(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	bad := errors.New("TRUSTED_PROXIES must list addresses or networks such as 172.18.0.0/16")
+	for _, item := range strings.Split(list, ",") {
+		if item = strings.TrimSpace(item); item == "" {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(item)
+		if err != nil {
+			addr, err := netip.ParseAddr(item)
+			if err != nil {
+				return nil, bad
+			}
+			prefix = netip.PrefixFrom(addr, addr.BitLen())
+		}
+		// Peers are compared as IPv4, never as IPv4 written in IPv6.
+		if addr := prefix.Addr(); addr.Is4In6() {
+			if prefix.Bits() < 96 {
+				return nil, bad
+			}
+			prefix = netip.PrefixFrom(addr.Unmap(), prefix.Bits()-96)
+		}
+		out = append(out, prefix.Masked())
+	}
+	return out, nil
 }
 
 // Port is the port the server listens on: PORT, or 8080.
