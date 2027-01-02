@@ -26,6 +26,31 @@ func IsRepo(root string) bool {
 	return info.Mode().IsRegular()
 }
 
+// Enclosing reports whether root, a folder below the top of a working tree, is
+// part of that repository. One that the repository ignores and tracks nothing
+// in is not: a home directory kept in git holds projects of their own. Without
+// git there is no telling, and the folder counts as part.
+func Enclosing(root string) bool {
+	dir, err := filepath.Abs(root)
+	if err != nil {
+		return false
+	}
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	for top := filepath.Dir(dir); !IsRepo(top); top = filepath.Dir(top) {
+		if top == filepath.Dir(top) {
+			return false
+		}
+	}
+	// check-ignore fails for a folder that is not ignored.
+	if !GitAvailable() || command(dir, "check-ignore", "-q", ".").Run() != nil {
+		return true
+	}
+	tracked, err := command(dir, "ls-files", "-z").Output()
+	return err != nil || len(tracked) > 0
+}
+
 // GitAvailable reports whether the git binary is on PATH.
 func GitAvailable() bool {
 	_, err := exec.LookPath("git")
@@ -141,9 +166,10 @@ func RemoteURL(root string) string {
 }
 
 // ReadCommitted calls fn with the content that commit has for each path in want
-// that is a file of at most maxBytes. Links are not followed.
+// that is a file of at most maxBytes. Paths are relative to root, and nothing
+// outside it is read. Links are not followed.
 func ReadCommitted(root, commit string, want map[string]bool, maxBytes int64, fn func(string, []byte)) error {
-	tree, err := command(root, "ls-tree", "-r", "-z", "--full-tree", commit).Output()
+	tree, err := command(root, "ls-tree", "-r", "-z", commit).Output()
 	if err != nil {
 		return fmt.Errorf("git ls-tree: %w", err)
 	}

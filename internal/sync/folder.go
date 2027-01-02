@@ -24,8 +24,9 @@ type Folder struct {
 	Keys []string   // Keys[i] names City.Buildings[i] in Doc, or is "" when it is not shared
 }
 
-// ReadFolder describes the city in root. In a git repository only committed
-// files are shared, counted as committed; elsewhere, the files a scan finds.
+// ReadFolder describes the city in root. In a git repository, or a folder of
+// one, only committed files are shared, counted as committed; elsewhere, the
+// files a scan finds.
 func ReadFolder(root string) (*Folder, error) {
 	stored, err := citybuild.Load(root)
 	if err != nil {
@@ -41,7 +42,7 @@ func ReadFolder(root string) (*Folder, error) {
 			wanted[*b.Path] = true
 		}
 	}
-	isRepo := gitutil.IsRepo(root)
+	isRepo := gitutil.IsRepo(root) || gitutil.Enclosing(root)
 	var counts map[string]Metrics
 	var repo, commit *string
 	if isRepo {

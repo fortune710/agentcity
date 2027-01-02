@@ -147,3 +147,57 @@ func TestReadFolderSaysWhatIsMissing(t *testing.T) {
 	_, err = ReadFolder(root)
 	require.ErrorContains(t, err, "overrides")
 }
+
+// A city need not be at the top of its repository.
+func TestAFolderInsideARepositorySharesOnlyWhatIsCommitted(t *testing.T) {
+	top := t.TempDir()
+	git(t, top, "init", "-q", "-b", "main")
+	git(t, top, "remote", "add", "origin", "https://github.com/org/repo.git")
+	put(t, top, ".gitignore", "private/\n")
+	put(t, top, "outside.go", "package outside\n")
+	root := filepath.Join(top, "svc")
+	put(t, root, "core/main.go", "package main\n")
+	git(t, top, "add", "-A")
+	git(t, top, "commit", "-qm", "first")
+	put(t, root, "core/draft.go", "package main\n") // never committed
+	put(t, root, "private/acme-plan.md", "plan\n")  // ignored by the repository
+	build(t, root)
+
+	folder, err := ReadFolder(root)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]Metrics{"core/main.go": {LOC: 1, Bytes: 13, Language: "go", Tier: "house"}},
+		paths(folder.Doc))
+	assert.Equal(t, ptr("https://github.com/org/repo"), folder.Doc.Repo)
+	require.NotNil(t, folder.Doc.CommitSHA)
+	assert.Equal(t, git(t, top, "rev-parse", "HEAD"), *folder.Doc.CommitSHA)
+	raw, err := json.Marshal(folder.Doc)
+	require.NoError(t, err)
+	for _, private := range []string{"acme", "draft", "outside"} {
+		assert.NotContains(t, string(raw), private)
+	}
+
+	// A folder with nothing committed shares nothing of itself.
+	fresh := filepath.Join(top, "new-service")
+	put(t, fresh, "secret.go", "package secret\n")
+	build(t, fresh)
+	folder, err = ReadFolder(fresh)
+	require.NoError(t, err)
+	assert.Empty(t, folder.Doc.Buildings)
+}
+
+// A home directory kept in git ignores the projects inside it, which are not
+// part of that repository.
+func TestAFolderARepositoryIgnoresIsNotPartOfIt(t *testing.T) {
+	top := t.TempDir()
+	git(t, top, "init", "-q")
+	put(t, top, ".gitignore", "*\n")
+	root := filepath.Join(top, "project")
+	put(t, root, "main.go", "package main\n")
+	build(t, root)
+
+	folder, err := ReadFolder(root)
+	require.NoError(t, err)
+	assert.Nil(t, folder.Doc.Repo)
+	assert.Nil(t, folder.Doc.CommitSHA)
+	assert.Len(t, paths(folder.Doc), 1)
+}
