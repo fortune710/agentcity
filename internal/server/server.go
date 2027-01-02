@@ -73,6 +73,10 @@ func Run(ctx context.Context, cfg Config, log *zap.Logger) error {
 		Log: log, Mongo: store, Redis: redisPinger{cache}, Users: store, Cities: store,
 		Limiter:       redisLimiter{client: cache, limit: requestsPerWindow, window: requestWindow},
 		SessionSecret: []byte(cfg.SessionSecret), TrustedProxies: cfg.TrustedProxies,
+		Accounts: store, GitHubClientID: cfg.GitHubClientID,
+		GitHub: &GitHubApp{
+			ClientID: cfg.GitHubClientID, ClientSecret: cfg.GitHubClientSecret, APIURL: cfg.GitHubAPIURL,
+		},
 	}))
 }
 

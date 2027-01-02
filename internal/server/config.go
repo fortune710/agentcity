@@ -22,6 +22,10 @@ type Config struct {
 	SessionSecret string // keys the hashes of session tokens
 	// TrustedProxies may say who a request is from, in X-Forwarded-For.
 	TrustedProxies []netip.Prefix
+
+	GitHubClientID     string // the OAuth app that people sign in with
+	GitHubClientSecret string
+	GitHubAPIURL       string
 }
 
 // LoadConfig reads the environment. Errors name variables and never their values.
@@ -40,6 +44,10 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		PostHogToken:  getenv("POSTHOG_PROJECT_TOKEN"),
 		PostHogHost:   getenv("POSTHOG_HOST"),
 		SessionSecret: getenv("SESSION_TOKEN_SECRET"),
+
+		GitHubClientID:     getenv("GITHUB_OAUTH_CLIENT_ID"),
+		GitHubClientSecret: getenv("GITHUB_OAUTH_CLIENT_SECRET"),
+		GitHubAPIURL:       or("GITHUB_API_URL", "https://api.github.com"),
 	}
 	var err error
 	if cfg.Port, err = Port(getenv); err != nil {
@@ -56,6 +64,9 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	}
 	if cfg.TrustedProxies, err = proxies(getenv("TRUSTED_PROXIES")); err != nil {
 		return Config{}, err
+	}
+	if cfg.GitHubClientID == "" || cfg.GitHubClientSecret == "" {
+		return Config{}, errors.New("GITHUB_OAUTH_CLIENT_ID and GITHUB_OAUTH_CLIENT_SECRET must both be set")
 	}
 	return cfg, nil
 }
