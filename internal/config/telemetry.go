@@ -57,6 +57,15 @@ func TelemetryEnv() string {
 	return strings.ToLower(strings.TrimSpace(os.Getenv("AGENTCITY_TELEMETRY")))
 }
 
+// PostHogHost returns AGENTCITY_POSTHOG_HOST when set, else the saved host.
+// The override is never written back to config.yaml.
+func PostHogHost(cfg Config) string {
+	if v := strings.TrimSpace(os.Getenv("AGENTCITY_POSTHOG_HOST")); v != "" {
+		return v
+	}
+	return cfg.Telemetry.Host
+}
+
 // ShouldPrompt reports whether the first-run consent prompt should run.
 func ShouldPrompt(cfg Config, env PromptEnv) bool {
 	if env.Command == "hook" {

@@ -107,6 +107,6 @@ func printTelemetryStatus(cmd *cobra.Command, stdout io.Writer) error {
 	if _, err := fmt.Fprintf(stdout, "install_id: %s\n", cfg.Telemetry.InstallID); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "host: %s\n", cfg.Telemetry.Host)
+	_, err = fmt.Fprintf(stdout, "host: %s\n", config.PostHogHost(cfg))
 	return err
 }
