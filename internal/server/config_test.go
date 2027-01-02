@@ -43,6 +43,18 @@ func TestLoadConfig(t *testing.T) {
 	}, cfg.TrustedProxies)
 }
 
+func TestTrustedProxiesWrittenAsIPv4InIPv6(t *testing.T) {
+	// A peer's address is unmapped before it is compared.
+	got, err := proxies("::ffff:172.18.0.3, ::ffff:172.19.0.0/112")
+	require.NoError(t, err)
+	assert.Equal(t, []netip.Prefix{
+		netip.MustParsePrefix("172.18.0.3/32"), netip.MustParsePrefix("172.19.0.0/16"),
+	}, got)
+
+	_, err = proxies("::ffff:0.0.0.0/64")
+	require.ErrorContains(t, err, "TRUSTED_PROXIES", "that is far more than IPv4")
+}
+
 func TestLoadConfigNamesWhatIsWrong(t *testing.T) {
 	for name, vars := range map[string]map[string]string{
 		"MONGODB_URI": {"REDIS_URL": "redis://cache"},

@@ -63,6 +63,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 // proxies reads a comma-separated list of addresses and networks.
 func proxies(list string) ([]netip.Prefix, error) {
 	var out []netip.Prefix
+	bad := errors.New("TRUSTED_PROXIES must list addresses or networks such as 172.18.0.0/16")
 	for _, item := range strings.Split(list, ",") {
 		if item = strings.TrimSpace(item); item == "" {
 			continue
@@ -71,9 +72,16 @@ func proxies(list string) ([]netip.Prefix, error) {
 		if err != nil {
 			addr, err := netip.ParseAddr(item)
 			if err != nil {
-				return nil, errors.New("TRUSTED_PROXIES must list addresses or networks such as 172.18.0.0/16")
+				return nil, bad
 			}
 			prefix = netip.PrefixFrom(addr, addr.BitLen())
+		}
+		// Peers are compared as IPv4, never as IPv4 written in IPv6.
+		if addr := prefix.Addr(); addr.Is4In6() {
+			if prefix.Bits() < 96 {
+				return nil, bad
+			}
+			prefix = netip.PrefixFrom(addr.Unmap(), prefix.Bits()-96)
 		}
 		out = append(out, prefix.Masked())
 	}
