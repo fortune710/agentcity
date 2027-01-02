@@ -118,11 +118,16 @@ func keyFor[V any](taken map[string]V, id, identity string, alone bool) string {
 
 // LayoutHash changes when anything but a count does.
 func (d Document) LayoutHash() string {
+	// A district's bounds and spare lots are redone by every layout run.
+	districts := make(map[string][2]string, len(d.Districts))
+	for key, district := range d.Districts {
+		districts[key] = [2]string{district.ID, district.Path}
+	}
 	buildings := make(map[string]city.Building, len(d.Buildings))
 	for key, b := range d.Buildings {
 		buildings[key] = b.Building
 	}
-	return hashOf([]any{d.Name, d.Repo, d.Grid, d.Overrides, d.Districts, buildings})
+	return hashOf([]any{d.Name, d.Repo, d.Grid, d.Overrides, districts, buildings})
 }
 
 // MetricsHash changes when a count does.

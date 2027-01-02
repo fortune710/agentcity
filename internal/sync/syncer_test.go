@@ -352,6 +352,21 @@ func TestTheLayoutsBookkeepingIsNotAChange(t *testing.T) {
 	assert.Equal(t, Pulled, refresh(theirs))
 	assert.Equal(t, UpToDate, refresh(theirs))
 	assert.Equal(t, version, h.version[id], "nothing was sent")
+	// Auto sync watches city.json, so a sync and a rebuild must not take turns
+	// rewriting it.
+	for _, root := range []string{mine, theirs} {
+		read := func() string {
+			raw, err := os.ReadFile(filepath.Join(root, ".agentcity", "city.json"))
+			require.NoError(t, err)
+			return string(raw)
+		}
+		refresh(root)
+		before := read()
+		build(t, root)
+		assert.Equal(t, before, read(), "a rebuild changed what the sync wrote")
+		refresh(root)
+		assert.Equal(t, before, read())
+	}
 
 	shared := h.docs[id]
 	for key, b := range shared.Buildings {

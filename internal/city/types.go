@@ -47,6 +47,19 @@ type District struct {
 	SpareLots []Bounds `json:"spareLots,omitempty"`
 }
 
+// Cover grows the district's bounds to hold a lot. They never shrink here.
+func (d *District) Cover(pos Pos, fp Footprint) {
+	at := &d.Bounds
+	if pos.X < at.X {
+		at.W, at.X = at.W+at.X-pos.X, pos.X
+	}
+	if pos.Z < at.Z {
+		at.D, at.Z = at.D+at.Z-pos.Z, pos.Z
+	}
+	at.W = max(at.W, pos.X+float64(fp.W)-at.X)
+	at.D = max(at.D, pos.Z+float64(fp.D)-at.Z)
+}
+
 // Building is a rename-stable lot assignment for one code/text file.
 type Building struct {
 	ID           string    `json:"id"`

@@ -280,10 +280,9 @@ func (r *run) writeCity(shared Document) error {
 			used[m.DistrictID] = true
 		}
 	}
-	for i, d := range current.Districts {
-		if m, ok := shared.Districts[d.ID]; ok && m.Path == d.Path {
-			current.Districts[i] = m
-		}
+	// Bounds and spare lots stay as this folder's layout has them, so that a
+	// rebuild and a sync do not take turns rewriting them.
+	for _, d := range current.Districts {
 		delete(used, d.ID)
 	}
 	added := make([]string, 0, len(used)) // folders only the server had laid out
@@ -294,6 +293,13 @@ func (r *run) writeCity(shared Document) error {
 	for _, id := range added {
 		if d, ok := shared.Districts[id]; ok {
 			current.Districts = append(current.Districts, d)
+		}
+	}
+	for i := range current.Districts {
+		for _, b := range current.Buildings {
+			if b.DistrictID == current.Districts[i].ID {
+				current.Districts[i].Cover(b.Pos, b.Footprint)
+			}
 		}
 	}
 	if !reflect.DeepEqual(shared.Overrides, r.folder.Doc.Overrides) {
@@ -340,27 +346,15 @@ func cover(d *Document) {
 	d.Districts = maps.Clone(d.Districts)
 	for _, key := range keysOf(d.Districts) {
 		district := d.Districts[key]
-		at := &district.Bounds
 		for _, lot := range keysOf(d.Buildings) {
-			b := d.Buildings[lot]
-			if b.DistrictID != district.ID {
-				continue
+			if b := d.Buildings[lot]; b.DistrictID == district.ID {
+				district.Cover(b.Pos, b.Footprint)
 			}
-			if b.Pos.X < at.X {
-				at.W, at.X = at.W+at.X-b.Pos.X, b.Pos.X
-			}
-			if b.Pos.Z < at.Z {
-				at.D, at.Z = at.D+at.Z-b.Pos.Z, b.Pos.Z
-			}
-			at.W = max(at.W, b.Pos.X+float64(b.Footprint.W)-at.X)
-			at.D = max(at.D, b.Pos.Z+float64(b.Footprint.D)-at.Z)
 		}
 		d.Districts[key] = district
 	}
 }
 
-// overlay applies to shared the entries that were added, changed or removed
-// between was and now.
 func overlay[V any](shared, was, now map[string]V, same func(w, n V) bool, replace func(n, theirs V) V) map[string]V {
 	out := make(map[string]V, len(shared))
 	maps.Copy(out, shared)
