@@ -91,7 +91,12 @@ func createCity(d Deps) http.HandlerFunc {
 
 // getCity sends the whole city, as the next change must be made from it.
 func getCity(d Deps) cityHandler {
-	return func(w http.ResponseWriter, r *http.Request, c *City, _ *User) {
+	return func(w http.ResponseWriter, r *http.Request, c *City, u *User) {
+		release, ok := d.admitRead(w, u)
+		if !ok {
+			return
+		}
+		defer release()
 		c, doc, err := d.snapshot(r.Context(), c)
 		if err != nil {
 			serverError(w, r, err)

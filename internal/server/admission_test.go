@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -92,4 +93,31 @@ func TestASlowUploadHoldsNoWriteSlot(t *testing.T) {
 
 	rec := post(strings.NewReader("{}"))
 	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, "it is read and judged: %s", rec.Body)
+}
+
+// noBuildings is a store that holds no buildings of any city.
+type noBuildings struct{ SyncStore }
+
+func (noBuildings) Buildings(context.Context, string, string, string, int) ([]BuildingDoc, error) {
+	return nil, nil
+}
+
+func TestOnlySoManyWholeCitiesAreReadAtOnce(t *testing.T) {
+	deps, _, _ := cityOf(VisibilityPublic)
+	deps.Sync, deps.reads = noBuildings{}, newSlots()
+	for range maxAnonymousReads {
+		_, ok := deps.reads.take("", maxReads, maxAnonymousReads)
+		require.True(t, ok)
+	}
+	handler := NewHandler(deps)
+	get := func(headers ...string) *httptest.ResponseRecorder {
+		return serve(handler, http.MethodGet, "/v1/cities/"+testCityID, headers...)
+	}
+
+	rec := get()
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	assert.Equal(t, "2", rec.Header().Get("Retry-After"))
+	assert.Equal(t, http.StatusOK, get(as("owner-token")...).Code,
+		"anonymous readers leave room for signed-in ones")
+	assert.Equal(t, http.StatusOK, get(as("owner-token")...).Code, "a finished read gives its place back")
 }

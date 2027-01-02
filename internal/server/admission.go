@@ -25,6 +25,12 @@ const (
 	maxUploads        = 24
 	maxUploadsPerUser = 3
 	writeReadTimeout  = 30 * time.Second
+
+	// A read of a whole city holds it in memory until it is sent. Anyone may
+	// read a public one, so anonymous readers do not get all of these.
+	maxReads          = 8
+	maxReadsPerUser   = 3
+	maxAnonymousReads = 4
 )
 
 // slots counts the heavy requests of one kind in progress, by user.
@@ -80,10 +86,24 @@ func (d Deps) admit(w http.ResponseWriter, r *http.Request, u *User) (release fu
 	return release, ok
 }
 
+// admitRead lets a read of a whole city start, or asks the client to come
+// back. u is nil for an anonymous reader, and those share one place in line.
+func (d Deps) admitRead(w http.ResponseWriter, u *User) (release func(), ok bool) {
+	who, each := "", maxAnonymousReads
+	if u != nil {
+		who, each = u.ID, maxReadsPerUser
+	}
+	release, ok = d.reads.take(who, maxReads, each)
+	if !ok {
+		busy(w)
+	}
+	return release, ok
+}
+
 // busy asks a client to try again shortly.
 func busy(w http.ResponseWriter) {
 	w.Header().Set("Retry-After", "2")
-	writeError(w, http.StatusServiceUnavailable, "busy", "too many syncs at once, try again")
+	writeError(w, http.StatusServiceUnavailable, "busy", "too busy with other requests, try again")
 }
 
 // opList is a change's operations. No more than maxOps are read, so that a
