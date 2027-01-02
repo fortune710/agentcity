@@ -1,0 +1,146 @@
+package auth
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/zalando/go-keyring"
+)
+
+const host = "https://city.example.com"
+
+var signedIn = Credential{Token: "session-secret", Username: "octocat"}
+
+func fileOf(dir string) string { return filepath.Join(dir, "credentials.enc") }
+
+func TestCredentialsLiveInTheKeychain(t *testing.T) {
+	keyring.MockInit()
+	dir := t.TempDir()
+	store := NewTokenStore(dir)
+
+	_, err := store.Load(host)
+	require.ErrorIs(t, err, ErrNoCredential)
+	where, err := store.Save(host, signedIn)
+	require.NoError(t, err)
+	assert.Equal(t, InKeychain, where)
+	got, err := store.Load(host)
+	require.NoError(t, err)
+	assert.Equal(t, signedIn, got)
+	assert.NoFileExists(t, fileOf(dir))
+	_, err = store.Load("https://other.example.com")
+	require.ErrorIs(t, err, ErrNoCredential)
+
+	require.NoError(t, store.Delete(host))
+	_, err = store.Load(host)
+	require.ErrorIs(t, err, ErrNoCredential)
+	require.NoError(t, store.Delete(host), "deleting twice is not an error")
+}
+
+func TestWithoutAKeychainCredentialsAreInAnEncryptedPrivateFile(t *testing.T) {
+	keyring.MockInitWithError(errors.New("no secret service"))
+	dir := t.TempDir()
+	store := NewTokenStore(dir)
+
+	where, err := store.Save(host, signedIn)
+	require.NoError(t, err)
+	assert.Equal(t, InFile, where)
+	_, err = store.Save("https://other.example.com", Credential{Token: "second"})
+	require.NoError(t, err)
+
+	raw, err := os.ReadFile(fileOf(dir))
+	require.NoError(t, err)
+	for _, secret := range []string{"session-secret", "octocat", "city.example.com"} {
+		assert.NotContains(t, string(raw), secret)
+	}
+	if runtime.GOOS != "windows" {
+		for _, name := range []string{fileOf(dir), filepath.Join(dir, "credentials.key")} {
+			info, err := os.Stat(name)
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), name)
+		}
+	}
+	got, err := NewTokenStore(dir).Load(host)
+	require.NoError(t, err)
+	assert.Equal(t, signedIn, got)
+
+	require.NoError(t, store.Delete(host))
+	_, err = store.Load(host)
+	require.ErrorIs(t, err, ErrNoCredential)
+	got, err = store.Load("https://other.example.com")
+	require.NoError(t, err)
+	assert.Equal(t, "second", got.Token)
+	require.NoError(t, store.Delete("https://other.example.com"))
+	assert.NoFileExists(t, fileOf(dir))
+}
+
+func TestAFileFromBeforeTheKeychainWorkedIsStillFoundAndThenReplaced(t *testing.T) {
+	dir := t.TempDir()
+	store := NewTokenStore(dir)
+	keyring.MockInitWithError(errors.New("locked"))
+	_, err := store.Save(host, signedIn)
+	require.NoError(t, err)
+
+	keyring.MockInit()
+	got, err := store.Load(host)
+	require.NoError(t, err)
+	assert.Equal(t, signedIn, got)
+	_, err = store.Save(host, Credential{Token: "newer"})
+	require.NoError(t, err)
+	assert.NoFileExists(t, fileOf(dir), "the old token must not linger")
+}
+
+func TestADamagedFileIsAnErrorNotACredential(t *testing.T) {
+	keyring.MockInitWithError(errors.New("no secret service"))
+	dir := t.TempDir()
+	store := NewTokenStore(dir)
+	_, err := store.Save(host, signedIn)
+	require.NoError(t, err)
+
+	for _, damaged := range [][]byte{[]byte("x"), []byte("0123456789012345678901234567890123456789")} {
+		require.NoError(t, os.WriteFile(fileOf(dir), damaged, 0o600))
+		_, err = store.Load(host)
+		require.ErrorContains(t, err, "credentials.enc")
+		require.NotErrorIs(t, err, ErrNoCredential)
+	}
+	// Signing in again starts the file over.
+	_, err = store.Save(host, signedIn)
+	require.NoError(t, err)
+	got, err := store.Load(host)
+	require.NoError(t, err)
+	assert.Equal(t, signedIn, got)
+}
+
+func TestAKeychainThatNeverAnswersIsNotWaitedForForEver(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	err := withDeadline(10*time.Millisecond, func() error { <-release; return nil })
+	require.ErrorIs(t, err, errKeychainTimeout)
+	require.NoError(t, withDeadline(time.Second, func() error { return nil }))
+}
+
+// TestTheRealKeychain runs where the CI job says there is one.
+func TestTheRealKeychain(t *testing.T) {
+	if os.Getenv("AGENTCITY_REAL_KEYCHAIN") != "1" {
+		t.Skip("set AGENTCITY_REAL_KEYCHAIN=1 to use this machine's keychain")
+	}
+	dir := t.TempDir()
+	store := NewTokenStore(dir)
+	host := "https://ci.invalid/" + filepath.Base(dir)
+	t.Cleanup(func() { _ = store.Delete(host) })
+
+	where, err := store.Save(host, signedIn)
+	require.NoError(t, err)
+	assert.Equal(t, InKeychain, where)
+	got, err := store.Load(host)
+	require.NoError(t, err)
+	assert.Equal(t, signedIn, got)
+	require.NoError(t, store.Delete(host))
+	_, err = store.Load(host)
+	require.ErrorIs(t, err, ErrNoCredential)
+}
