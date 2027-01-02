@@ -105,21 +105,41 @@ func createCity(d Deps) http.HandlerFunc {
 	}
 }
 
-// getCity sends the whole city, as the next change must be made from it.
+// getCity sends the whole city, as the next change must be made from it. With
+// buildings=none it leaves the buildings out, for the city page, which reads
+// them a page at a time.
 func getCity(d Deps) cityHandler {
 	return func(w http.ResponseWriter, r *http.Request, c *City, u *User) {
-		release, ok := d.admitRead(w, u)
-		if !ok {
-			return
-		}
-		defer release()
-		c, doc, err := d.snapshot(r.Context(), c)
-		if err != nil {
-			serverError(w, r, err)
-			return
+		start := time.Now()
+		page := r.URL.Query().Get("buildings") == "none"
+		var doc citysync.Document
+		if page {
+			doc = outline(c)
+		} else {
+			release, ok := d.admitRead(w, u)
+			if !ok {
+				return
+			}
+			defer release()
+			var err error
+			if c, doc, err = d.snapshot(r.Context(), c); err != nil {
+				serverError(w, r, err)
+				return
+			}
 		}
 		answer := syncState(c)
 		answer["visibility"], answer["verification"], answer["document"] = c.Visibility, c.Verification, doc
+		answer["name"], answer["lots"], answer["role"] = c.Name, c.Lots, roleOf(c, u)
+		if page {
+			fields := []zap.Field{
+				zap.String("event", "city_page.fetched"), zap.String("visibility", c.Visibility),
+				zap.Int64("duration_ms", time.Since(start).Milliseconds()),
+			}
+			if u != nil {
+				fields = append(fields, zap.String("user_id", u.ID))
+			}
+			logging.FromContext(r.Context()).Info("city_page.fetched", fields...)
+		}
 		writeCompressed(w, r, answer)
 	}
 }
@@ -293,16 +313,22 @@ func (d Deps) snapshot(ctx context.Context, c *City) (*City, citysync.Document, 
 	}
 }
 
-// document puts a stored city back together.
-func (d Deps) document(ctx context.Context, c *City) (citysync.Document, error) {
+// outline is a stored city without its buildings.
+func outline(c *City) citysync.Document {
 	doc := citysync.Document{
 		Name: c.Name, Repo: c.Repo, CommitSHA: c.CommitSHA, Grid: c.Grid, Overrides: c.Overrides,
 		Districts: make(map[string]city.District, len(c.Districts)),
-		Buildings: make(map[string]citysync.Building, c.Lots),
 	}
 	for _, district := range c.Districts {
 		doc.Districts[district.Key] = district.District
 	}
+	return doc
+}
+
+// document puts a stored city back together.
+func (d Deps) document(ctx context.Context, c *City) (citysync.Document, error) {
+	doc := outline(c)
+	doc.Buildings = make(map[string]citysync.Building, c.Lots)
 	for after := ""; ; {
 		docs, err := d.Sync.Buildings(ctx, c.ID, c.Rev, after, allBuildings)
 		if err != nil {

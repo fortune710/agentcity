@@ -30,6 +30,7 @@ type Deps struct {
 	Users         Users
 	Cities        Cities
 	Sync          SyncStore
+	Sharing       Sharing
 	Limiter       Limiter
 	SessionSecret []byte
 	// TrustedProxies are believed about who they forward for.
@@ -75,6 +76,8 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/cities/{id}/head", forCity(d, readAccess, cityHead))
 	mux.HandleFunc("GET /v1/cities/{id}", forCity(d, readAccess, getCity(d)))
 	mux.HandleFunc("PATCH /v1/cities/{id}", forCity(d, writeAccess, patchCity(d)))
+	mux.HandleFunc("GET /v1/cities/{id}/buildings", forCity(d, readAccess, buildingPage(d)))
+	mux.HandleFunc("PATCH /v1/cities/{id}/visibility", forCity(d, ownerAccess, setVisibility(d)))
 	mux.HandleFunc("/v1/", noSuchEndpoint)
 	mux.HandleFunc("/", noSuchEndpoint)
 	return instrument(d.Log, limited{ServeMux: mux, limiter: d.Limiter, proxies: d.TrustedProxies, warn: new(sync.Once)})

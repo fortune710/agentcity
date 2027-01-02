@@ -55,7 +55,8 @@ func newSyncAPI(t *testing.T, around ...func(*Store) SyncStore) *syncAPI {
 		sync = wrap(store)
 	}
 	srv := httptest.NewServer(NewHandler(Deps{
-		Log: zap.New(core), Users: store, Cities: store, Sync: sync, Limiter: openLimiter{}, SessionSecret: secret,
+		Log: zap.New(core), Users: store, Cities: store, Sync: sync, Sharing: store,
+		Limiter: openLimiter{}, SessionSecret: secret,
 	}))
 	t.Cleanup(srv.Close)
 	api.url = srv.URL

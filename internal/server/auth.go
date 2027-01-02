@@ -116,21 +116,14 @@ func refusal(c *City, u *User, need access) string {
 	if u == nil || u.ID == "" {
 		return "anonymous"
 	}
-	if u.ID == c.OwnerID {
+	switch role := roleOf(c, u); {
+	case role == roleOwner:
 		return ""
-	}
-	role := ""
-	for _, m := range c.Members {
-		if m.UserID == u.ID {
-			role = m.Role
-		}
-	}
-	switch {
-	case role != RoleEditor && role != RoleViewer:
+	case role == "":
 		return "not_member"
 	case need == ownerAccess:
 		return "owner_only"
-	case need == writeAccess && role != RoleEditor:
+	case need == writeAccess && role == RoleViewer:
 		return "read_only"
 	}
 	return ""

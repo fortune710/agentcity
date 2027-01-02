@@ -120,4 +120,6 @@ func TestOnlySoManyWholeCitiesAreReadAtOnce(t *testing.T) {
 	assert.Equal(t, http.StatusOK, get(as("owner-token")...).Code,
 		"anonymous readers leave room for signed-in ones")
 	assert.Equal(t, http.StatusOK, get(as("owner-token")...).Code, "a finished read gives its place back")
+	page := serve(handler, http.MethodGet, "/v1/cities/"+testCityID+"?buildings=none")
+	assert.Equal(t, http.StatusOK, page.Code, "a page's outline holds no buildings, so it needs no place")
 }
