@@ -130,6 +130,12 @@ func patchCity(d Deps) cityHandler {
 			serverError(w, r, err)
 			return
 		}
+		// A body can take a while to arrive, and the sender may since have lost
+		// the right to change this city.
+		if reason := refusal(c, u, writeAccess); reason != "" {
+			deny(w, r, u, reason)
+			return
+		}
 		old, err := d.document(r.Context(), c)
 		if err != nil {
 			serverError(w, r, err)

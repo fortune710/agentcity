@@ -303,3 +303,43 @@ func TestACityLargerThanASmallRequestSyncs(t *testing.T) {
 	status, answer := api.send(t, http.MethodPatch, "/v1/cities/"+id, "owner", patch(t, 1, first, aDocument("core/a.go")))
 	require.Equal(t, http.StatusOK, status, answer)
 }
+
+// removedAfterFirstRead takes someone off a city once a request has been let
+// in on the strength of being on it.
+type removedAfterFirstRead struct {
+	Cities
+	once   sync.Once
+	remove func()
+}
+
+func (r *removedAfterFirstRead) City(ctx context.Context, id string) (*City, error) {
+	c, err := r.Cities.City(ctx, id)
+	r.once.Do(r.remove)
+	return c, err
+}
+
+func TestAnEditorRemovedWhileUploadingCannotCommit(t *testing.T) {
+	api := newSyncAPI(t)
+	ctx := context.Background()
+	doc := aDocument("core/a.go")
+	id := api.create(t, doc)
+	members := func(list ...Member) {
+		_, err := api.store.db.Collection(citiesCollection).UpdateByID(ctx, id,
+			bson.M{"$set": bson.M{"members": append([]Member{}, list...)}})
+		assert.NoError(t, err)
+	}
+	members(Member{UserID: api.users["editor"].ID, Role: RoleEditor})
+	srv := httptest.NewServer(NewHandler(Deps{
+		Log: zap.NewNop(), Users: api.store, Sync: api.store, Limiter: openLimiter{},
+		SessionSecret: []byte(strings.Repeat("s", 32)),
+		Cities:        &removedAfterFirstRead{Cities: api.store, remove: func() { members() }},
+	}))
+	t.Cleanup(srv.Close)
+	api.url = srv.URL
+
+	status, answer := api.send(t, http.MethodPatch, "/v1/cities/"+id, "editor",
+		patch(t, 1, doc, aDocument("core/a.go", "core/b.go")))
+	assert.Equal(t, http.StatusForbidden, status, answer)
+	version, _ := api.document(t, id)
+	assert.EqualValues(t, 1, version, "nothing was committed")
+}
