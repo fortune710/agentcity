@@ -95,7 +95,10 @@ func validateProjectToken(token string) error {
 	return nil
 }
 
-func startOTLP(ctx context.Context, token, host string) (zapcore.Core, func(context.Context) error, error) {
+func startOTLP(ctx context.Context, token, host, service string) (zapcore.Core, func(context.Context) error, error) {
+	if service == "" {
+		service = serviceName
+	}
 	endpointURL, err := postHogLogsURL(host)
 	if err != nil {
 		return nil, nil, err
@@ -108,7 +111,7 @@ func startOTLP(ctx context.Context, token, host string) (zapcore.Core, func(cont
 	if err != nil {
 		return nil, nil, fmt.Errorf("otlp exporter: %w", err)
 	}
-	res, err := resource.New(ctx, resource.WithAttributes(attribute.String("service.name", serviceName)))
+	res, err := resource.New(ctx, resource.WithAttributes(attribute.String("service.name", service)))
 	if err != nil {
 		_ = exp.Shutdown(ctx)
 		return nil, nil, fmt.Errorf("otlp resource: %w", err)
@@ -117,7 +120,7 @@ func startOTLP(ctx context.Context, token, host string) (zapcore.Core, func(cont
 		sdklog.WithProcessor(sdklog.NewBatchProcessor(exp)),
 		sdklog.WithResource(res),
 	)
-	core := otelzap.NewCore(serviceName, otelzap.WithLoggerProvider(provider))
+	core := otelzap.NewCore(service, otelzap.WithLoggerProvider(provider))
 	shutdown := func(c context.Context) error {
 		return provider.Shutdown(c)
 	}

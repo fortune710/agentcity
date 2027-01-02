@@ -1,0 +1,88 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"sync"
+	"time"
+
+	"go.uber.org/zap"
+
+	"github.com/fortune710/agentcity/internal/logging"
+)
+
+// healthTimeout bounds the dependency checks of one health request.
+const healthTimeout = 3 * time.Second
+
+// Pinger is a dependency that can say whether it answers.
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
+
+// Deps is what the HTTP API is built from.
+type Deps struct {
+	Log   *zap.Logger
+	Mongo Pinger
+	Redis Pinger
+}
+
+// NewHandler returns the server's HTTP API.
+func NewHandler(d Deps) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", healthz(d))
+	missing := func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
+	}
+	mux.HandleFunc("/v1/", missing)
+	mux.HandleFunc("/", missing)
+	return instrument(d.Log, mux)
+}
+
+func healthz(d Deps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), healthTimeout)
+		defer cancel()
+		deps := []struct {
+			name string
+			Pinger
+		}{{"mongodb", d.Mongo}, {"redis", d.Redis}}
+		// Together, so that a hung one does not use up the other's time.
+		errs := make([]error, len(deps))
+		var wg sync.WaitGroup
+		for i, dep := range deps {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				errs[i] = dep.Ping(ctx)
+			}()
+		}
+		wg.Wait()
+		var failed []string
+		for i, dep := range deps {
+			if err := errs[i]; err != nil {
+				failed = append(failed, dep.name)
+				logging.FromContext(r.Context()).Error("server.dependency_down",
+					zap.String("event", "server.dependency_down"), zap.String("dependency", dep.name), zap.Error(err))
+			}
+		}
+		if failed != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "unavailable", "failed": failed})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+	}
+}
+
+// writeJSON sends v as the response. A client that has gone away is not an error.
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeError sends a failure in the API's one shape. message is shown to users,
+// so it must not carry internal details.
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": message}})
+}
