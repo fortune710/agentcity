@@ -89,7 +89,7 @@ func prepareConsent(cmd *cobra.Command) (consentState, error) {
 	if err != nil {
 		return consentState{}, err
 	}
-	cfg, err := config.Load(path)
+	cfg, err := config.LoadFile(path) // it may be saved again below
 	if err != nil {
 		return consentState{}, err
 	}
@@ -147,7 +147,7 @@ func prepareConsent(cmd *cobra.Command) (consentState, error) {
 }
 
 func persistInstallID(path string, cfg *config.Config) error {
-	existing, err := config.Load(path)
+	existing, err := config.LoadFile(path)
 	if err != nil {
 		return err
 	}

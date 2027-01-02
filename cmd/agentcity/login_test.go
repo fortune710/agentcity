@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -144,4 +145,19 @@ func TestLoginSaysWhatIsMissing(t *testing.T) {
 	t.Setenv("AGENTCITY_SERVER", "http://127.0.0.1:1")
 	_, err = execute(t, "login")
 	require.ErrorContains(t, err, "127.0.0.1:1")
+}
+
+func TestLoginDoesNotKeepASettingMeantForOneRun(t *testing.T) {
+	home, _ := isolateAuth(t)
+	cloud := newCloud(t)
+	t.Setenv("AGENTCITY_HOST", "0.0.0.0")
+	t.Setenv("AGENTCITY_PORT", "9999")
+	_, err := execute(t, "login", "--host", cloud.url)
+	require.NoError(t, err)
+	raw, err := os.ReadFile(filepath.Join(home, ".config", "agentcity", "config.yaml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), cloud.url)
+	// Kept, these would leave the local server open to the network from then on.
+	assert.NotContains(t, string(raw), "0.0.0.0")
+	assert.NotContains(t, string(raw), "9999")
 }

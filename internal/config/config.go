@@ -51,16 +51,25 @@ func DefaultPath() (string, error) {
 	return filepath.Join(home, ".config", "agentcity", "config.yaml"), nil
 }
 
-// Load reads configuration from path, applying defaults then env overrides.
-// A missing file is not an error — defaults are returned.
+// Load reads the config file at path and applies the environment's overrides.
 func Load(path string) (Config, error) {
+	cfg, err := LoadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	applyEnv(&cfg)
+	return cfg, nil
+}
+
+// LoadFile reads the config file alone. Use it to change the file: saving what
+// Load returns would keep an override meant for one run.
+func LoadFile(path string) (Config, error) {
 	cfg := Default()
 	cleaned := filepath.Clean(path)
 	// #nosec G304 -- path is an explicit config file location chosen by the caller
 	data, err := os.ReadFile(cleaned)
 	if err != nil {
 		if os.IsNotExist(err) {
-			applyEnv(&cfg)
 			return cfg, nil
 		}
 		return Config{}, fmt.Errorf("read config: %w", err)
@@ -80,7 +89,6 @@ func Load(path string) (Config, error) {
 	if cfg.Telemetry.Host == "" {
 		cfg.Telemetry.Host = DefaultPostHogHost
 	}
-	applyEnv(&cfg)
 	return cfg, nil
 }
 

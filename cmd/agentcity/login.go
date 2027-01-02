@@ -72,7 +72,7 @@ func (a *account) event(ctx context.Context, name string) {
 }
 
 func (a *account) rememberServer() error {
-	cfg, err := config.Load(a.cfgPath)
+	cfg, err := config.LoadFile(a.cfgPath)
 	if err != nil {
 		return err
 	}

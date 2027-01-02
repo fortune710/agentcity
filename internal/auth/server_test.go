@@ -117,3 +117,13 @@ func TestTheServerIsNeverFollowedElsewhere(t *testing.T) {
 	require.Error(t, err)
 	assert.False(t, followed, "a token must go only where the user said")
 }
+
+func TestAServersUsernameCannotDriveTheTerminal(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"token":"t","user":{"username":"oct\u001b]0;owned\u0007\u202ecat"}}`))
+	}))
+	defer srv.Close()
+	session, err := (&Server{Host: srv.URL}).Exchange(context.Background(), "gho")
+	require.NoError(t, err)
+	assert.Equal(t, "oct]0;ownedcat", session.Username)
+}

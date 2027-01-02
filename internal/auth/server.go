@@ -81,7 +81,7 @@ func (s *Server) Exchange(ctx context.Context, githubToken string) (Credential, 
 	if answer.Token == "" {
 		return Credential{}, fmt.Errorf("%s gave no session", s.Host)
 	}
-	return Credential{Token: answer.Token, Username: answer.User.Username}, nil
+	return Credential{Token: answer.Token, Username: printable(answer.User.Username)}, nil
 }
 
 // Logout revokes a session.
@@ -145,16 +145,22 @@ func (s *Server) refused(status int, body io.Reader) error {
 		} `json:"error"`
 	}
 	_ = json.NewDecoder(body).Decode(&answer) // the status says enough without it
-	message := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) { // it is shown in the user's terminal
-			return -1
-		}
-		return r
-	}, answer.Error.Message)
+	message := printable(answer.Error.Message)
 	if status == http.StatusUnauthorized {
 		return fmt.Errorf("%w: %s", ErrUnauthorized, message)
 	}
 	return fmt.Errorf("%s answered %d %s", s.Host, status, message)
+}
+
+// printable drops what could drive the terminal that a server's text is shown
+// in, or reorder what is around it.
+func printable(text string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, text)
 }
 
 // NewRequestID names one request in the logs of both ends.
