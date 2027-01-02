@@ -68,6 +68,42 @@ type City struct {
 	UpdatedAt     time.Time       `bson:"updatedAt"`
 }
 
+// BuildingMetrics are the counts for one file. No content is ever stored.
+type BuildingMetrics struct {
+	LOC      int    `bson:"loc"`
+	Bytes    int64  `bson:"bytes"`
+	Language string `bson:"language"`
+	Tier     string `bson:"tier"`
+}
+
+// BuildingDoc is one building of a city with its current metrics.
+type BuildingDoc struct {
+	CityID     string          `bson:"cityId"`
+	BuildingID string          `bson:"buildingId"`
+	Building   city.Building   `bson:"building"`
+	Metrics    BuildingMetrics `bson:"metrics"`
+}
+
+// Metric records what a building measured at a commit.
+type Metric struct {
+	CityID     string          `bson:"cityId"`
+	CommitSHA  *string         `bson:"commitSha"`
+	BuildingID string          `bson:"buildingId"`
+	Values     BuildingMetrics `bson:"values"`
+	RecordedAt time.Time       `bson:"recordedAt"`
+}
+
+// CityVersion records one accepted change to a city.
+type CityVersion struct {
+	CityID        string    `bson:"cityId"`
+	Version       int64     `bson:"version"`
+	CommitSHA     *string   `bson:"commitSha"`
+	LayoutHash    string    `bson:"layoutHash"`
+	AuthorID      string    `bson:"authorId"`
+	BuildingCount int       `bson:"buildingCount"`
+	CreatedAt     time.Time `bson:"createdAt"`
+}
+
 // newID returns prefix followed by 96 random bits in hex.
 func newID(prefix string) string {
 	var b [12]byte

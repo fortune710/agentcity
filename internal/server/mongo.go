@@ -18,6 +18,9 @@ import (
 // ErrNotFound reports that no such document exists.
 var ErrNotFound = errors.New("not found")
 
+// ErrConflict reports that somebody else got there first.
+var ErrConflict = errors.New("conflict")
+
 // operationTimeout bounds every call to the database.
 const operationTimeout = 10 * time.Second
 

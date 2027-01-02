@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/fortune710/agentcity/internal/city"
 	"github.com/fortune710/agentcity/internal/logging"
 )
 
@@ -77,6 +79,70 @@ func TestCitiesDefaultToPrivateAndSelfReported(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotFound)
 }
 
+func TestTwentyThousandBuildings(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	const total = 20000
+	docs := make([]BuildingDoc, total)
+	for i := range docs {
+		id, path := fmt.Sprintf("b_%05d", i), fmt.Sprintf("src/pkg/file_%05d.go", i)
+		docs[i] = BuildingDoc{
+			CityID: "cty_big", BuildingID: id,
+			Building: city.Building{ID: id, Path: &path, DistrictID: "dst_src", LotStatus: "occupied"},
+			Metrics:  BuildingMetrics{LOC: i, Bytes: int64(i) * 30, Language: "go", Tier: "house"},
+		}
+	}
+	require.NoError(t, store.PutBuildings(ctx, docs))
+	require.NoError(t, store.PutBuildings(ctx, docs[:10]), "putting again replaces")
+
+	var after string
+	seen := 0
+	for {
+		page, err := store.Buildings(ctx, "cty_big", after, 5000)
+		require.NoError(t, err)
+		if len(page) == 0 {
+			break
+		}
+		seen += len(page)
+		after = page[len(page)-1].BuildingID
+	}
+	assert.Equal(t, total, seen)
+
+	require.NoError(t, store.DeleteBuildings(ctx, "cty_big", []string{"b_00000", "b_00001"}))
+	page, err := store.Buildings(ctx, "cty_big", "", 1)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	assert.Equal(t, "b_00002", page[0].BuildingID)
+	assert.Equal(t, "src/pkg/file_00002.go", *page[0].Building.Path)
+	assert.Equal(t, 2, page[0].Metrics.LOC)
+}
+
+func TestMetricsAndVersionsKeepHistory(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	one, two := "sha1", "sha2"
+	metric := func(sha *string, loc int) Metric {
+		return Metric{CityID: "cty_m", CommitSHA: sha, BuildingID: "b_1", Values: BuildingMetrics{LOC: loc}}
+	}
+	require.NoError(t, store.RecordMetrics(ctx, []Metric{metric(&one, 10)}))
+	require.NoError(t, store.RecordMetrics(ctx, []Metric{metric(&two, 20), metric(&one, 11)}))
+	require.NoError(t, store.RecordMetrics(ctx, nil))
+	history, err := store.MetricHistory(ctx, "cty_m", "b_1")
+	require.NoError(t, err)
+	require.Len(t, history, 2, "one entry for each commit")
+	assert.ElementsMatch(t, []int{11, 20}, []int{history[0].Values.LOC, history[1].Values.LOC})
+
+	_, err = store.LatestVersion(ctx, "cty_m")
+	require.ErrorIs(t, err, ErrNotFound)
+	for _, n := range []int64{1, 2} {
+		require.NoError(t, store.AppendVersion(ctx, CityVersion{CityID: "cty_m", Version: n, LayoutHash: fmt.Sprint("h", n)}))
+	}
+	latest, err := store.LatestVersion(ctx, "cty_m")
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), latest.Version)
+	assert.False(t, latest.CreatedAt.IsZero())
+}
+
 func TestQueriesAreLoggedWithTheRequest(t *testing.T) {
 	store := testStore(t)
 	core, logs := observer.New(zap.DebugLevel)
@@ -103,4 +169,50 @@ func TestConnectFailsWithoutAServer(t *testing.T) {
 	_, err = Connect(context.Background(), "mongodb://user:password@[bad", "x")
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "password", "the connection string holds credentials")
+}
+
+func TestWritersThatArriveTogetherLeaveOneEntryEach(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	sha := "sha1"
+	metrics := make([]Metric, 500)
+	for i := range metrics {
+		metrics[i] = Metric{CityID: "cty_race", BuildingID: fmt.Sprintf("b_%03d", i), CommitSHA: &sha}
+		if i%2 == 0 {
+			metrics[i].CommitSHA = nil // without git
+		}
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = store.RecordMetrics(ctx, metrics)
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+	count, err := store.db.Collection(metricsCollection).CountDocuments(ctx, bson.M{"cityId": "cty_race"})
+	require.NoError(t, err)
+	assert.Equal(t, int64(500), count)
+}
+
+func TestAVersionCannotBeRecordedTwice(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	v := CityVersion{CityID: "cty_v", Version: 1, LayoutHash: "first"}
+	require.NoError(t, store.AppendVersion(ctx, v))
+	v.LayoutHash = "second"
+	require.ErrorIs(t, store.AppendVersion(ctx, v), ErrConflict)
+	latest, err := store.LatestVersion(ctx, "cty_v")
+	require.NoError(t, err)
+	assert.Equal(t, "first", latest.LayoutHash)
+}
+
+func TestDeletingNoBuildingsDoesNothing(t *testing.T) {
+	store := testStore(t)
+	require.NoError(t, store.DeleteBuildings(context.Background(), "cty_none", nil))
 }
