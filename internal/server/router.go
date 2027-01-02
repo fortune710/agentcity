@@ -40,10 +40,14 @@ type Deps struct {
 	GitHubClientID string
 	// SignIns bounds exchanges more tightly than other requests, if set.
 	SignIns Limiter
+	writes  *writeSlots // whole-city writes in progress
 }
 
 // NewHandler returns the server's HTTP API.
 func NewHandler(d Deps) http.Handler {
+	if d.writes == nil {
+		d.writes = &writeSlots{held: map[string]int{}}
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz(d))
 	mux.HandleFunc("GET /v1/auth/github/config", signInConfig(d))

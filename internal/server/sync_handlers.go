@@ -32,9 +32,10 @@ type SyncStore interface {
 	LockCity(ctx context.Context, id string, version int64) (token string, err error)
 	UnlockCity(ctx context.Context, id, token string)
 	CommitCity(ctx context.Context, c *City, token string) error
-	Buildings(ctx context.Context, cityID, after string, limit int) ([]BuildingDoc, error)
+	Buildings(ctx context.Context, cityID, rev, after string, limit int) ([]BuildingDoc, error)
 	PutBuildings(ctx context.Context, docs []BuildingDoc) error
-	DeleteBuildings(ctx context.Context, cityID string, buildingIDs []string) error
+	PruneBuildings(ctx context.Context, cityID string, below int64) error
+	DiscardBuildings(ctx context.Context, cityID, rev string) error
 	RecordMetrics(ctx context.Context, metrics []Metric) error
 	AppendVersion(ctx context.Context, v CityVersion) error
 }
@@ -53,6 +54,11 @@ func createCity(d Deps) http.HandlerFunc {
 			return
 		}
 		infoOf(r.Context()).userID = user.ID
+		release, ok := d.admit(w, r, user)
+		if !ok {
+			return
+		}
+		defer release()
 		var raw json.RawMessage
 		if !readBody(w, r, &raw, documentBody) {
 			return
@@ -62,19 +68,21 @@ func createCity(d Deps) http.HandlerFunc {
 			unprocessable(w, err)
 			return
 		}
-		c := &City{ID: newID("cty_"), OwnerID: user.ID}
+		c := &City{ID: newID("cty_"), OwnerID: user.ID, Rev: newID("")}
 		describe(c, doc)
 		r = r.WithContext(logging.WithCityID(r.Context(), c.ID))
 		// The buildings first: without its city nobody can read them.
-		if err := d.writeBuildings(r.Context(), c, citysync.Document{}, doc); err != nil {
-			serverError(w, r, err)
-			return
+		err = d.writeBuildings(r.Context(), c, 1, doc)
+		if err == nil {
+			err = d.Sync.CreateCity(r.Context(), c)
 		}
-		if err := d.Sync.CreateCity(r.Context(), c); err != nil {
+		if err != nil {
+			d.discard(r.Context(), c)
 			serverError(w, r, err)
 			return
 		}
 		infoOf(r.Context()).cityID = c.ID
+		d.recordMetrics(r.Context(), c, citysync.Document{}, doc)
 		d.recordVersion(r.Context(), c, user)
 		logSync(r.Context(), "sync.initial_completed", c, user, 0, start)
 		writeJSON(w, http.StatusCreated, syncState(c))
@@ -84,7 +92,7 @@ func createCity(d Deps) http.HandlerFunc {
 // getCity sends the whole city, as the next change must be made from it.
 func getCity(d Deps) cityHandler {
 	return func(w http.ResponseWriter, r *http.Request, c *City, _ *User) {
-		doc, err := d.document(r.Context(), c)
+		c, doc, err := d.snapshot(r.Context(), c)
 		if err != nil {
 			serverError(w, r, err)
 			return
@@ -100,14 +108,23 @@ func getCity(d Deps) cityHandler {
 func patchCity(d Deps) cityHandler {
 	return func(w http.ResponseWriter, r *http.Request, c *City, u *User) {
 		start := time.Now()
+		release, ok := d.admit(w, r, u)
+		if !ok {
+			return
+		}
+		defer release()
 		var body struct {
-			BaseVersion int64         `json:"baseVersion"`
-			Ops         []citysync.Op `json:"ops"`
+			BaseVersion int64  `json:"baseVersion"`
+			Ops         opList `json:"ops"`
 		}
 		if !readBody(w, r, &body, documentBody) {
 			return
 		}
-		if len(body.Ops) == 0 {
+		if body.Ops.tooMany {
+			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "too many changes in one request")
+			return
+		}
+		if len(body.Ops.ops) == 0 {
 			unprocessable(w, errors.New("there is nothing to change"))
 			return
 		}
@@ -142,7 +159,11 @@ func patchCity(d Deps) cityHandler {
 			serverError(w, r, err)
 			return
 		}
-		next, err := citysync.Apply(old, body.Ops)
+		if len(old.Buildings) != c.Lots {
+			serverError(w, r, errors.New("the stored city is incomplete"))
+			return
+		}
+		next, err := citysync.Apply(old, body.Ops.ops)
 		if err == nil {
 			err = next.Validate()
 		}
@@ -154,8 +175,15 @@ func patchCity(d Deps) cityHandler {
 			unprocessable(w, err)
 			return
 		}
+		// Sets from before the previous version are no longer read. Failing to
+		// clear them only leaves them for the next change.
+		if err := d.Sync.PruneBuildings(r.Context(), c.ID, c.Version-1); err != nil {
+			logging.FromContext(r.Context()).Warn("sync.prune_failed",
+				zap.String("event", "sync.prune_failed"), zap.Error(err))
+		}
+		c.Rev = token // unique to this write, so nothing else writes into it
 		describe(c, next)
-		if err := d.writeBuildings(r.Context(), c, old, next); err != nil {
+		if err := d.writeBuildings(r.Context(), c, c.Version+1, next); err != nil {
 			serverError(w, r, err)
 			return
 		}
@@ -167,6 +195,7 @@ func patchCity(d Deps) cityHandler {
 			serverError(w, r, err)
 			return
 		}
+		d.recordMetrics(r.Context(), c, old, next)
 		d.recordVersion(r.Context(), c, u)
 		logSync(r.Context(), "sync.patch_applied", c, u, base, start)
 		writeJSON(w, http.StatusOK, syncState(c))
@@ -209,10 +238,27 @@ func describe(c *City, doc citysync.Document) {
 	}
 	slices.SortFunc(c.Districts, func(a, b District) int { return strings.Compare(a.Key, b.Key) })
 	c.LayoutHash, c.MetricsHash = doc.LayoutHash(), doc.MetricsHash()
-	c.BuildingCount = 0
+	c.BuildingCount, c.Lots = 0, len(doc.Buildings)
 	for _, b := range doc.Buildings {
 		if b.Path != nil {
 			c.BuildingCount++
+		}
+	}
+}
+
+// snapshot reads a city as it was at one version. A set of buildings is only
+// removed two changes after it was replaced; a read that slow starts again.
+func (d Deps) snapshot(ctx context.Context, c *City) (*City, citysync.Document, error) {
+	for attempt := 1; ; attempt++ {
+		doc, err := d.document(ctx, c)
+		if err != nil || len(doc.Buildings) == c.Lots {
+			return c, doc, err
+		}
+		if attempt == 3 {
+			return c, doc, errors.New("the city could not be read whole")
+		}
+		if c, err = d.Cities.City(ctx, c.ID); err != nil {
+			return c, doc, err
 		}
 	}
 }
@@ -222,13 +268,13 @@ func (d Deps) document(ctx context.Context, c *City) (citysync.Document, error) 
 	doc := citysync.Document{
 		Name: c.Name, Repo: c.Repo, CommitSHA: c.CommitSHA, Grid: c.Grid, Overrides: c.Overrides,
 		Districts: make(map[string]city.District, len(c.Districts)),
-		Buildings: make(map[string]citysync.Building, c.BuildingCount),
+		Buildings: make(map[string]citysync.Building, c.Lots),
 	}
 	for _, district := range c.Districts {
 		doc.Districts[district.Key] = district.District
 	}
 	for after := ""; ; {
-		docs, err := d.Sync.Buildings(ctx, c.ID, after, allBuildings)
+		docs, err := d.Sync.Buildings(ctx, c.ID, c.Rev, after, allBuildings)
 		if err != nil {
 			return doc, fmt.Errorf("load city: %w", err)
 		}
@@ -242,39 +288,43 @@ func (d Deps) document(ctx context.Context, c *City) (citysync.Document, error) 
 	}
 }
 
-// writeBuildings stores the buildings that differ between two states.
-func (d Deps) writeBuildings(ctx context.Context, c *City, old, next citysync.Document) error {
-	var changed []BuildingDoc
-	var counts []Metric
-	for key, b := range next.Buildings {
-		if was, ok := old.Buildings[key]; ok && sameBuilding(was, b) {
-			continue
-		}
-		doc := BuildingDoc{CityID: c.ID, BuildingID: key, Building: b.Building, Metrics: BuildingMetrics(b.Metrics)}
-		changed = append(changed, doc)
-		if b.Path != nil {
-			counts = append(counts, Metric{CityID: c.ID, CommitSHA: c.CommitSHA, BuildingID: key, Values: doc.Metrics})
-		}
+// writeBuildings writes the whole of doc as the set c.Rev, for version gen.
+func (d Deps) writeBuildings(ctx context.Context, c *City, gen int64, doc citysync.Document) error {
+	set := make([]BuildingDoc, 0, len(doc.Buildings))
+	for key, b := range doc.Buildings {
+		set = append(set, BuildingDoc{
+			CityID: c.ID, Rev: c.Rev, Gen: gen, BuildingID: key, Building: b.Building, Metrics: BuildingMetrics(b.Metrics),
+		})
 	}
-	var gone []string
-	for key := range old.Buildings {
-		if _, ok := next.Buildings[key]; !ok {
-			gone = append(gone, key)
-		}
-	}
-	if err := d.Sync.PutBuildings(ctx, changed); err != nil {
-		return err
-	}
-	if err := d.Sync.DeleteBuildings(ctx, c.ID, gone); err != nil {
-		return err
-	}
-	return d.Sync.RecordMetrics(ctx, counts)
+	return d.Sync.PutBuildings(ctx, set)
 }
 
-func sameBuilding(a, b citysync.Building) bool {
-	return a.Metrics == b.Metrics && a.PreviousPath == b.PreviousPath && a.DistrictID == b.DistrictID &&
-		a.Pos == b.Pos && a.Footprint == b.Footprint && a.LotStatus == b.LotStatus && a.ID == b.ID &&
-		(a.Path == nil) == (b.Path == nil) && (a.Path == nil || *a.Path == *b.Path)
+// discard removes a set that no city will point at, even for a client that has
+// gone.
+func (d Deps) discard(ctx context.Context, c *City) {
+	if err := d.Sync.DiscardBuildings(context.WithoutCancel(ctx), c.ID, c.Rev); err != nil {
+		logging.FromContext(ctx).Warn("sync.prune_failed", zap.String("event", "sync.prune_failed"), zap.Error(err))
+	}
+}
+
+// recordMetrics adds what a committed change measured to the history. The
+// change is already stored, so a failure is logged rather than reported.
+func (d Deps) recordMetrics(ctx context.Context, c *City, old, next citysync.Document) {
+	var counts []Metric
+	for key, b := range next.Buildings {
+		if was, ok := old.Buildings[key]; ok && was.Metrics == b.Metrics {
+			continue
+		}
+		if b.Path != nil {
+			counts = append(counts, Metric{
+				CityID: c.ID, CommitSHA: c.CommitSHA, BuildingID: key, Values: BuildingMetrics(b.Metrics),
+			})
+		}
+	}
+	if err := d.Sync.RecordMetrics(context.WithoutCancel(ctx), counts); err != nil {
+		logging.FromContext(ctx).Error("sync.history_not_recorded",
+			zap.String("event", "sync.history_not_recorded"), zap.Error(err))
+	}
 }
 
 // recordVersion adds to the city's history. The change is already stored, so a

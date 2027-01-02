@@ -32,7 +32,7 @@ func indexModels() map[string][]mongo.IndexModel {
 	return map[string][]mongo.IndexModel{
 		usersCollection:     {unique(asc("githubId")), index(asc("deviceTokens.hash"))},
 		citiesCollection:    {index(asc("ownerId"))},
-		buildingsCollection: {unique(asc("cityId"), asc("buildingId"))},
+		buildingsCollection: {unique(asc("cityId"), asc("rev"), asc("buildingId"))},
 		// One entry for each building and commit, and one of each version, even
 		// when two writers arrive together. A building's history is read in the
 		// order it was recorded.
