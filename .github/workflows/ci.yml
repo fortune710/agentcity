@@ -96,6 +96,13 @@ jobs:
         env:
           GOFLAGS: ${{ runner.os == 'macOS' && '-ldflags=-linkmode=external' || '' }}
         run: go test -count=1 ./internal/daemon/... ./internal/citybuild/ ./internal/pathutil/
+      - name: Test sign-in and the OS keychain
+        shell: bash
+        env:
+          GOFLAGS: ${{ runner.os == 'macOS' && '-ldflags=-linkmode=external' || '' }}
+          # A Linux runner has no keychain, so it tests the file fallback only.
+          AGENTCITY_REAL_KEYCHAIN: ${{ runner.os != 'Linux' && '1' || '' }}
+        run: go test -count=1 -v ./internal/auth/
       - name: Register a real background service
         shell: bash
         env:
