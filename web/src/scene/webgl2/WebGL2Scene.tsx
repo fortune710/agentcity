@@ -28,6 +28,7 @@ import {
   logWeather,
 } from "../../state/clientLogger";
 import type { Construction } from "../../state/buildingAnimationController";
+import type { Move, Teammate } from "../../state/presenceStore";
 import { DEFAULT_SETTINGS, effectsFor, type VisualSettings } from "../../state/visualSettings";
 import { useWeather, type WeatherChange } from "../../state/weather";
 import {
@@ -60,6 +61,7 @@ import { AtmosphereRig } from "./AtmosphereRig";
 import { growthScales, scaleParts } from "./construction";
 import { Rigs } from "./Rigs";
 import { Trucks } from "./Trucks";
+import { PointerReporter, Teammates } from "./Teammates";
 import { sampleBenchmark } from "./benchmarkFixture";
 import {
   benchmarkCountFromQuery,
@@ -103,6 +105,8 @@ export interface WebGL2SceneProps {
   settings?: VisualSettings;
   /** False while config-file defaults are still loading, so they apply without a fade. */
   settingsReady?: boolean;
+  /** Teammates to draw, and where to say this user is pointing. */
+  presence?: { teammates: readonly Teammate[]; onMove?: (to: Move) => void };
 }
 
 export interface AgentCityPerfStats {
@@ -132,6 +136,7 @@ export function WebGL2Scene({
   onQualityChange,
   settings: visual = DEFAULT_SETTINGS,
   settingsReady = true,
+  presence,
 }: WebGL2SceneProps) {
   const started = useRef(performance.now());
   const model = useMemo(() => buildCitySceneModel(snapshot), [snapshot]);
@@ -242,6 +247,8 @@ export function WebGL2Scene({
         extent={extent}
         fittedDistance={framingDistance(framing.camDist)}
       />
+      {presence ? <Teammates model={model} teammates={presence.teammates} /> : null}
+      {presence?.onMove ? <PointerReporter onMove={presence.onMove} /> : null}
       <TiltShiftRig reducedEffects={reducedEffects} />
     </Canvas>
   );
