@@ -48,6 +48,8 @@ agentcity members list
 agentcity members remove <github-user>
 ```
 
+To run the sync server and website on a VPS, see
+[docs/production-deployment.md](docs/production-deployment.md).
 
 ## Development
 
