@@ -220,6 +220,7 @@ func TestWhileOfflineChangesQueueUpAndReplay(t *testing.T) {
 	r.clock.advance(10 * time.Second)
 	r.synced()
 	r.settled(empty)
+	r.stop() // the queue is cleared a moment before that is logged
 
 	require.NotEmpty(t, r.logged("sync.queue_enqueued"))
 	flushed := r.logged("sync.queue_flushed")
