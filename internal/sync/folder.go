@@ -32,6 +32,12 @@ func ReadFolder(root string) (*Folder, error) {
 	if err != nil {
 		return nil, err
 	}
+	return readFolder(root, stored)
+}
+
+// readFolder describes stored, the city of root.
+func readFolder(root string, stored *city.City) (*Folder, error) {
+	var err error
 	shared := *stored
 	if shared.Overrides, err = city.LoadAndMergeOverrides(root, stored.Overrides); err != nil {
 		return nil, err

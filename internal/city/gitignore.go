@@ -11,6 +11,7 @@ import (
 var agentcityIgnoreLines = []string{
 	".agentcity/state.json",
 	".agentcity/cache.db",
+	".agentcity/sync.json",
 	".agentcity/reports/",
 }
 
