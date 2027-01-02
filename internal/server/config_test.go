@@ -1,6 +1,7 @@
 package server
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,16 +13,20 @@ func getenv(vars map[string]string) func(string) string {
 }
 
 func TestLoadConfig(t *testing.T) {
-	required := map[string]string{"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache:6379"}
+	secret := strings.Repeat("s", 32)
+	required := map[string]string{
+		"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache:6379", "SESSION_TOKEN_SECRET": secret,
+	}
 	cfg, err := LoadConfig(getenv(required))
 	require.NoError(t, err)
 	assert.Equal(t, Config{
 		Port: 8080, MongoURI: "mongodb://db", MongoDatabase: "agentcity",
-		RedisURL: "redis://cache:6379", LogLevel: "info",
+		RedisURL: "redis://cache:6379", LogLevel: "info", SessionSecret: secret,
 	}, cfg)
 
 	full := map[string]string{
-		"PORT": "9000", "MONGODB_URI": "mongodb://db", "MONGODB_DATABASE": "city",
+		"SESSION_TOKEN_SECRET": secret,
+		"PORT":                 "9000", "MONGODB_URI": "mongodb://db", "MONGODB_DATABASE": "city",
 		"REDIS_URL": "redis://cache", "LOG_LEVEL": "debug",
 		"POSTHOG_PROJECT_TOKEN": "phc_x", "POSTHOG_HOST": "https://eu.i.posthog.com",
 	}
@@ -38,6 +43,9 @@ func TestLoadConfigNamesWhatIsWrong(t *testing.T) {
 		"MONGODB_URI": {"REDIS_URL": "redis://cache"},
 		"REDIS_URL":   {"MONGODB_URI": "mongodb://secret@db"},
 		"PORT":        {"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache", "PORT": "70000"},
+		"SESSION_TOKEN_SECRET": {
+			"MONGODB_URI": "mongodb://db", "REDIS_URL": "redis://cache", "SESSION_TOKEN_SECRET": "secret-too-short",
+		},
 	} {
 		_, err := LoadConfig(getenv(vars))
 		require.ErrorContains(t, err, name)

@@ -28,6 +28,7 @@ func TestAStartFailureIsLoggedOnce(t *testing.T) {
 	var out, errOut bytes.Buffer
 	code := run(context.Background(), nil, environment(map[string]string{
 		"MONGODB_URI": "not-a-uri-with-hunter2", "REDIS_URL": "redis://127.0.0.1:1",
+		"SESSION_TOKEN_SECRET": "a-secret-of-at-least-32-characters",
 	}), &out, &errOut)
 	assert.Equal(t, 1, code)
 	assert.Contains(t, out.String(), `"msg":"server.failed"`)

@@ -6,6 +6,8 @@ import (
 	"strconv"
 )
 
+const minSecretLen = 32
+
 // Config is what the server reads from its environment.
 type Config struct {
 	Port          int
@@ -15,6 +17,7 @@ type Config struct {
 	LogLevel      string
 	PostHogToken  string
 	PostHogHost   string
+	SessionSecret string // keys the hashes of session tokens
 }
 
 // LoadConfig reads the environment. Errors name variables and never their values.
@@ -32,6 +35,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		LogLevel:      or("LOG_LEVEL", "info"),
 		PostHogToken:  getenv("POSTHOG_PROJECT_TOKEN"),
 		PostHogHost:   getenv("POSTHOG_HOST"),
+		SessionSecret: getenv("SESSION_TOKEN_SECRET"),
 	}
 	var err error
 	if cfg.Port, err = Port(getenv); err != nil {
@@ -42,6 +46,9 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	}
 	if cfg.RedisURL == "" {
 		return Config{}, errors.New("REDIS_URL is not set")
+	}
+	if len(cfg.SessionSecret) < minSecretLen {
+		return Config{}, fmt.Errorf("SESSION_TOKEN_SECRET must be at least %d characters", minSecretLen)
 	}
 	return cfg, nil
 }
