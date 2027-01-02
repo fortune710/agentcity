@@ -103,7 +103,14 @@ func TestSyncAllSkipsWhatWasOnlyDiscovered(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.NoError(t, os.RemoveAll(filepath.Join(second, ".agentcity")))
+	// A download can ship a city.json that names a city, and notes of a sync.
+	downloaded, err := citybuild.Load(found)
+	require.NoError(t, err)
+	downloaded.CityID = "cty_" + strings.Repeat("a", 24)
+	require.NoError(t, citybuild.Write(found, downloaded))
 	srv := newSyncServer(t, home)
+	require.NoError(t, os.WriteFile(filepath.Join(found, ".agentcity", "sync.json"), []byte(
+		`{"server":"`+srv.url+`","cityId":"`+downloaded.CityID+`","version":1}`), 0o600))
 
 	out, err := execute(t, "sync", "--all")
 	require.ErrorContains(t, err, "1 city could not be synced")
@@ -111,6 +118,13 @@ func TestSyncAllSkipsWhatWasOnlyDiscovered(t *testing.T) {
 	assert.Contains(t, out, "run agentcity init")
 	assert.Contains(t, out, "skipped")
 	assert.Len(t, srv.calls, 1, "a folder that only discovery found is not uploaded")
+
+	// Once its user has synced it by name, it is theirs to keep in step.
+	_, err = execute(t, "sync", found)
+	require.NoError(t, err)
+	out, err = execute(t, "sync", "--all")
+	require.Error(t, err)
+	assert.NotContains(t, out, "skipped")
 }
 
 func TestSyncSaysWhatToDo(t *testing.T) {

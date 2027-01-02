@@ -36,8 +36,12 @@ func newSyncCmd(stdout io.Writer) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			dir, err := daemon.DefaultDir()
+			if err != nil {
+				return err
+			}
 			ctx := logging.IntoContext(cmd.Context(), logging.L())
-			options := citysync.Options{DryRun: dryRun, Refresh: true}
+			options := citysync.Options{DryRun: dryRun, Refresh: true, StateDir: dir}
 			if !all {
 				root := "."
 				if len(args) == 1 {
@@ -72,11 +76,7 @@ func syncClient(cmd *cobra.Command, host string) (*citysync.Client, error) {
 
 // syncAll syncs each tracked city, going on past those that fail.
 func syncAll(ctx context.Context, stdout io.Writer, client *citysync.Client, options citysync.Options) error {
-	dir, err := daemon.DefaultDir()
-	if err != nil {
-		return err
-	}
-	cities, err := daemon.Open(dir).List()
+	cities, err := daemon.Open(options.StateDir).List()
 	if err != nil {
 		return err
 	}
@@ -84,13 +84,11 @@ func syncAll(ctx context.Context, stdout io.Writer, client *citysync.Client, opt
 	for _, c := range cities {
 		// A folder that only discovery found may be someone else's download, so
 		// it is not uploaded until its user has synced it by name.
-		if c.Source == daemon.SourceDiscovery {
-			if stored, err := citybuild.Load(c.Path); err != nil || stored.CityID == "" {
-				if _, err := fmt.Fprintf(stdout, "skipped %s: found by discovery, sync it by path first\n", c.Path); err != nil {
-					return err
-				}
-				continue
+		if c.Source == daemon.SourceDiscovery && !citysync.Synced(options.StateDir, c.Path, client.Host) {
+			if _, err := fmt.Fprintf(stdout, "skipped %s: found by discovery, sync it by path first\n", c.Path); err != nil {
+				return err
 			}
+			continue
 		}
 		if err := syncFolder(ctx, stdout, client, c.Path, options); err != nil {
 			failed++

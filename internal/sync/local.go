@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -12,12 +13,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fortune710/agentcity/internal/citybuild"
 	"github.com/fortune710/agentcity/internal/filelock"
 	"github.com/fortune710/agentcity/internal/pathutil"
 )
 
-// lockWait is how often a sync looks whether the one before it has finished.
-const lockWait = 100 * time.Millisecond
+const (
+	// lockWait is how often a sync looks whether the one before it has finished.
+	lockWait       = 100 * time.Millisecond
+	maxRecordBytes = 4 << 10
+)
 
 // folderKey names root in the state directory, however its path is spelled.
 func folderKey(root string) (string, error) {
@@ -31,6 +36,45 @@ func folderKey(root string) (string, error) {
 	}
 	sum := sha256.Sum256([]byte(abs))
 	return hex.EncodeToString(sum[:16]), nil
+}
+
+// record says that this machine's user shared a folder. It is kept in the state
+// directory, as a downloaded project can bring its own city.json and notes.
+type record struct {
+	Server string `json:"server"`
+	CityID string `json:"cityId"`
+}
+
+// Synced reports whether the folder at root has been synced from this machine
+// to server, as the city its city.json names.
+func Synced(stateDir, root, server string) bool {
+	key, err := folderKey(root)
+	if err != nil {
+		return false
+	}
+	raw, err := pathutil.ReadRegular(filepath.Join(stateDir, "sync", key+".json"), maxRecordBytes)
+	var r record
+	if err != nil || json.Unmarshal(raw, &r) != nil {
+		return false
+	}
+	c, err := citybuild.Load(root)
+	return err == nil && r.Server == server && r.CityID != "" && r.CityID == c.CityID
+}
+
+func saveRecord(stateDir, root string, r record) error {
+	key, err := folderKey(root)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(stateDir, "sync")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return pathutil.WriteFileAtomic(filepath.Join(dir, key+".json"), raw, 0o600)
 }
 
 // lockFolder waits until no other program is syncing the folder at root. The
