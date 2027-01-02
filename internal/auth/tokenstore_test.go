@@ -178,3 +178,23 @@ func TestALockedKeychainIsNotTakenForSignedOut(t *testing.T) {
 	require.ErrorIs(t, err, ErrNoCredential)
 	require.NoError(t, store.Delete("https://other.example.com"))
 }
+
+// A keychain that is locked, as it is over SSH, sends the next sign-in to the
+// file and still holds the one before.
+func TestSignOutSaysWhenAnEarlierSignInStaysInALockedKeychain(t *testing.T) {
+	keyring.MockInit()
+	dir := t.TempDir()
+	store := NewTokenStore(dir)
+	_, err := store.Save(host, signedIn)
+	require.NoError(t, err)
+	keyring.MockInitWithError(errors.New("locked"))
+	where, err := store.Save(host, Credential{Token: "newer"})
+	require.NoError(t, err)
+	require.Equal(t, InFile, where)
+
+	require.ErrorContains(t, store.Delete(host), "unlock", "the first token is still there")
+	assert.NoFileExists(t, fileOf(dir), "what can be removed is removed")
+	_, err = store.Load(host)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrNoCredential, "the machine is not signed out yet")
+}
