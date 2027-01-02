@@ -39,6 +39,9 @@ func (s *Store) PutBuildings(ctx context.Context, docs []BuildingDoc) error {
 
 // DeleteBuildings removes buildings of a city.
 func (s *Store) DeleteBuildings(ctx context.Context, cityID string, buildingIDs []string) error {
+	if len(buildingIDs) == 0 {
+		return nil // an empty list is sent as null, which the database refuses
+	}
 	ctx, cancel := bound(ctx)
 	defer cancel()
 	_, err := s.db.Collection(buildingsCollection).DeleteMany(ctx,

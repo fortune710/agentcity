@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -168,4 +169,50 @@ func TestConnectFailsWithoutAServer(t *testing.T) {
 	_, err = Connect(context.Background(), "mongodb://user:password@[bad", "x")
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "password", "the connection string holds credentials")
+}
+
+func TestWritersThatArriveTogetherLeaveOneEntryEach(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	sha := "sha1"
+	metrics := make([]Metric, 500)
+	for i := range metrics {
+		metrics[i] = Metric{CityID: "cty_race", BuildingID: fmt.Sprintf("b_%03d", i), CommitSHA: &sha}
+		if i%2 == 0 {
+			metrics[i].CommitSHA = nil // without git
+		}
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = store.RecordMetrics(ctx, metrics)
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+	count, err := store.db.Collection(metricsCollection).CountDocuments(ctx, bson.M{"cityId": "cty_race"})
+	require.NoError(t, err)
+	assert.Equal(t, int64(500), count)
+}
+
+func TestAVersionCannotBeRecordedTwice(t *testing.T) {
+	ctx := context.Background()
+	store := testStore(t)
+	v := CityVersion{CityID: "cty_v", Version: 1, LayoutHash: "first"}
+	require.NoError(t, store.AppendVersion(ctx, v))
+	v.LayoutHash = "second"
+	require.ErrorIs(t, store.AppendVersion(ctx, v), ErrConflict)
+	latest, err := store.LatestVersion(ctx, "cty_v")
+	require.NoError(t, err)
+	assert.Equal(t, "first", latest.LayoutHash)
+}
+
+func TestDeletingNoBuildingsDoesNothing(t *testing.T) {
+	store := testStore(t)
+	require.NoError(t, store.DeleteBuildings(context.Background(), "cty_none", nil))
 }

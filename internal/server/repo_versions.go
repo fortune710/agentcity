@@ -11,12 +11,15 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-// AppendVersion records an accepted change.
+// AppendVersion records an accepted change. It returns ErrConflict when that
+// version of the city has been recorded already.
 func (s *Store) AppendVersion(ctx context.Context, v CityVersion) error {
 	ctx, cancel := bound(ctx)
 	defer cancel()
 	v.CreatedAt = time.Now().UTC()
-	if _, err := s.db.Collection(versionsCollection).InsertOne(ctx, v); err != nil {
+	if _, err := s.db.Collection(versionsCollection).InsertOne(ctx, v); mongo.IsDuplicateKeyError(err) {
+		return ErrConflict
+	} else if err != nil {
 		return fmt.Errorf("append city version: %w", err)
 	}
 	return nil
