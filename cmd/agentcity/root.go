@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -58,7 +59,7 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 			if cmd.Name() != "hook" {
 				logging.L().Info("cli.command_started",
 					zap.String("event", "cli.command_started"),
-					zap.String("command", cmd.Name()),
+					zap.String("command", commandName(cmd)),
 				)
 			}
 			return nil
@@ -68,7 +69,7 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 				start, _ := cmd.Context().Value(startTimeKey{}).(time.Time)
 				logging.L().Info("cli.command_completed",
 					zap.String("event", "cli.command_completed"),
-					zap.String("command", cmd.Name()),
+					zap.String("command", commandName(cmd)),
 					zap.Int64("duration_ms", time.Since(start).Milliseconds()),
 				)
 			}
@@ -95,8 +96,15 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newReplanCmd(stdout))
 	root.AddCommand(newDoctorCmd(stdout))
 	root.AddCommand(newTelemetryCmd(stdout))
+	root.AddCommand(newDaemonCmd(stdout))
+	root.AddCommand(newUntrackCmd(stdout))
 
 	return root
+}
+
+// commandName is the command as typed, such as "daemon status".
+func commandName(cmd *cobra.Command) string {
+	return strings.TrimPrefix(cmd.CommandPath(), "agentcity ")
 }
 
 func contextWithStart(ctx context.Context, start time.Time) context.Context {
