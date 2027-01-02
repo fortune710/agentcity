@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -113,7 +114,7 @@ func patchCity(d Deps) cityHandler {
 		base := body.BaseVersion
 		token, err := d.Sync.LockCity(r.Context(), c.ID, base)
 		if errors.Is(err, ErrConflict) {
-			conflict(w, r, c, u, base, start)
+			conflict(w, r, d.current(r.Context(), c), u, base, start)
 			return
 		}
 		if err != nil {
@@ -160,7 +161,7 @@ func patchCity(d Deps) cityHandler {
 		}
 		switch err := d.Sync.CommitCity(r.Context(), c, token); {
 		case errors.Is(err, ErrConflict):
-			conflict(w, r, c, u, base, start)
+			conflict(w, r, d.current(r.Context(), c), u, base, start)
 			return
 		case err != nil:
 			serverError(w, r, err)
@@ -170,6 +171,16 @@ func patchCity(d Deps) cityHandler {
 		logSync(r.Context(), "sync.patch_applied", c, u, base, start)
 		writeJSON(w, http.StatusOK, syncState(c))
 	}
+}
+
+// current reads c again, to tell a late writer where the city is now: c was
+// read before the writer who got in first had finished.
+func (d Deps) current(ctx context.Context, c *City) *City {
+	now, err := d.Cities.City(ctx, c.ID)
+	if err != nil {
+		return c
+	}
+	return now
 }
 
 // parseDocument reads a city as a client sends it, refusing unknown fields.
@@ -187,6 +198,11 @@ func parseDocument(raw json.RawMessage) (citysync.Document, error) {
 func describe(c *City, doc citysync.Document) {
 	c.Name, c.Repo, c.CommitSHA = doc.Name, doc.Repo, doc.CommitSHA
 	c.Grid, c.Overrides = doc.Grid, doc.Overrides
+	// A stored city reads back with a map of districts even when it has none, so
+	// null has to hash as {} does.
+	if doc.Districts == nil {
+		doc.Districts = map[string]city.District{}
+	}
 	c.Districts = make([]District, 0, len(doc.Districts))
 	for key, district := range doc.Districts {
 		c.Districts = append(c.Districts, District{Key: key, District: district})
@@ -303,7 +319,7 @@ func unprocessable(w http.ResponseWriter, err error) {
 
 // writeCompressed sends v gzipped to clients that accept it.
 func writeCompressed(w http.ResponseWriter, r *http.Request, v any) {
-	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+	if !acceptsGzip(r.Header.Get("Accept-Encoding")) {
 		writeJSON(w, http.StatusOK, v)
 		return
 	}
@@ -312,4 +328,19 @@ func writeCompressed(w http.ResponseWriter, r *http.Request, v any) {
 	zw := gzip.NewWriter(w)
 	_ = json.NewEncoder(zw).Encode(v) // a client that has gone away is not an error
 	_ = zw.Close()
+}
+
+// acceptsGzip reports whether a client offers to take gzip. A quality of zero
+// is a refusal.
+func acceptsGzip(header string) bool {
+	for _, offer := range strings.Split(header, ",") {
+		coding, params, _ := strings.Cut(offer, ";")
+		if !strings.EqualFold(strings.TrimSpace(coding), "gzip") {
+			continue
+		}
+		_, weight, _ := strings.Cut(params, "=")
+		q, err := strconv.ParseFloat(strings.TrimSpace(weight), 64)
+		return err != nil || q > 0
+	}
+	return false
 }

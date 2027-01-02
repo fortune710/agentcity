@@ -343,3 +343,37 @@ func TestAnEditorRemovedWhileUploadingCannotCommit(t *testing.T) {
 	version, _ := api.document(t, id)
 	assert.EqualValues(t, 1, version, "nothing was committed")
 }
+
+func TestALateWriterIsToldTheVersionTheCityIsAtNow(t *testing.T) {
+	api := newSyncAPI(t)
+	ctx := context.Background()
+	doc := aDocument("core/a.go")
+	id := api.create(t, doc)
+	srv := httptest.NewServer(NewHandler(Deps{
+		Log: zap.NewNop(), Users: api.store, Sync: api.store, Limiter: openLimiter{},
+		SessionSecret: []byte(strings.Repeat("s", 32)),
+		// Another writer finishes while this one's change is still arriving.
+		Cities: &removedAfterFirstRead{Cities: api.store, remove: func() {
+			_, err := api.store.db.Collection(citiesCollection).UpdateByID(ctx, id,
+				bson.M{"$inc": bson.M{"version": 1}})
+			assert.NoError(t, err)
+		}},
+	}))
+	t.Cleanup(srv.Close)
+	api.url = srv.URL
+
+	status, answer := api.send(t, http.MethodPatch, "/v1/cities/"+id, "owner",
+		patch(t, 1, doc, aDocument("core/a.go", "core/b.go")))
+	require.Equal(t, http.StatusConflict, status, answer)
+	assert.EqualValues(t, 2, answer["version"])
+}
+
+func TestNullDistrictsHashAsTheCityReadsBack(t *testing.T) {
+	api := newSyncAPI(t)
+	doc := aDocument("core/a.go")
+	doc.Districts = nil
+	status, answer := api.send(t, http.MethodPost, "/v1/cities", "owner", doc)
+	require.Equal(t, http.StatusCreated, status, answer)
+	_, stored := api.document(t, answer["cityId"].(string))
+	assert.Equal(t, stored.LayoutHash(), answer["layoutHash"])
+}

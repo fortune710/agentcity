@@ -129,9 +129,14 @@ func apply(root map[string]any, op Op) error {
 	parts := strings.Split(rest, "/")
 	parent := root
 	for _, part := range parts[:len(parts)-1] {
-		next, ok := parent[unescapePointer.Replace(part)].(map[string]any)
-		if !ok {
+		value := parent[unescapePointer.Replace(part)]
+		next, ok := value.(map[string]any)
+		switch {
+		case ok:
+		case value == nil:
 			return errMissing
+		default:
+			return errors.New("the path goes through a value that has nothing under it")
 		}
 		parent = next
 	}
