@@ -48,6 +48,7 @@ CLI user-facing progress/help may write to stdout/stderr through intentional CLI
 - ESLint flat config: typescript-eslint `strictTypeChecked` + `stylisticTypeChecked`, `eslint-plugin-react-hooks` v7+ (`rules-of-hooks` / `exhaustive-deps` / `error-boundaries` error), `eslint-plugin-react` (`no-array-index-key` error), react-refresh, plus project rules in `web/eslint.config.js` (`no-explicit-any`, floating/misused promises, unused vars, `eqeqeq`, `no-console`, `prefer-const`, nested ternary, consistent type imports, switch exhaustiveness, complexity / max-lines warns).
 - **Error boundaries:** do not `try/catch` around JSX; use `web/src/ui/ErrorBoundary.tsx` (wired at the app root in `main.tsx`).
 - **No `console.*`.** Use `web/src/lib/logger.ts`.
+- **Server data:** TanStack Query through `web/src/queries/`; HTTP requests live in `web/src/lib/api/`. Never call a server from an effect (lint: `agentcity/no-api-in-effect`).
 - Format with Prettier (`npm run format:check`).
 
 ## Local commands

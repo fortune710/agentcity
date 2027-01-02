@@ -1,3 +1,4 @@
+import { sendClientLog } from "../lib/api/localServer";
 import { logger } from "../lib/logger";
 import type { CrewEvent } from "./crewController";
 import type { VisualSettings } from "./visualSettings";
@@ -88,11 +89,7 @@ export function getSessionId(): string {
 
 export async function postClientLog(payload: Record<string, unknown>): Promise<void> {
   try {
-    await fetch("/api/client-logs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+    await sendClientLog(payload);
   } catch (err) {
     logger.warn("client_log_post_failed", {
       event: payload.event,
