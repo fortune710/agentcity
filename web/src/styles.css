@@ -224,3 +224,64 @@ body,
 .verification-badge:focus .verification-tooltip {
   visibility: visible;
 }
+
+.city-page {
+  justify-items: center;
+}
+
+.city-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.75rem 1.25rem;
+  text-align: left;
+  background: rgba(220, 236, 248, 0.95);
+}
+
+.app-scene .city-header h1 {
+  margin-right: 0.5rem;
+}
+
+.city-header .account {
+  margin-left: auto;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.share-warning {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.inspector {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  width: min(20rem, 85vw);
+  padding: 1rem;
+  background: #f8fafc;
+  border-radius: 0.5rem;
+  box-shadow: 0 8px 24px rgba(16, 35, 58, 0.18);
+  text-align: left;
+  overflow-wrap: anywhere;
+  z-index: 3;
+}
+
+.inspector dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.75rem;
+}
+
+.inspector dd {
+  margin: 0;
+}
+
+.sign-in {
+  justify-self: center;
+  font-weight: 600;
+}
