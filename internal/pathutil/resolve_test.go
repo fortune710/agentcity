@@ -3,6 +3,7 @@ package pathutil
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -62,5 +63,5 @@ func TestWithinIgnoresCaseWhereTheDiskDoes(t *testing.T) {
 
 	foldCase = false
 	_, ok = Within(root, filepath.Join(base, "code", "repo", "a.go"))
-	assert.False(t, ok)
+	assert.Equal(t, runtime.GOOS == "windows", ok, "only Windows ignores case without being told to")
 }
