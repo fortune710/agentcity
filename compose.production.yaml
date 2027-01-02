@@ -12,8 +12,16 @@
 # See docs/production-deployment.md and deploy/haproxy/.
 name: agentcity
 
+# The host is shared, so a busy or looping service must not fill its disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   caddy:
+    logging: *logging
     build:
       context: .
       dockerfile: deploy/Dockerfile.web
@@ -45,6 +53,7 @@ services:
       retries: 3
 
   server:
+    logging: *logging
     build:
       context: .
       dockerfile: deploy/Dockerfile.server
@@ -96,6 +105,7 @@ services:
   # Private to this stack: no published port, nothing kept on disk, separate
   # from any Redis used by the other projects on the VPS.
   redis:
+    logging: *logging
     image: redis:7-alpine
     restart: unless-stopped
     command: ["redis-server", "--save", "", "--appendonly", "no"]

@@ -50,8 +50,19 @@ expect "HTTP through HAProxy redirects" \
   "$(status_of -H 'Host: localhost' http://127.0.0.1:10080/)" 308
 expect "health through Caddy" "$(status_of https://localhost:58443/healthz)" 200
 expect "HTTP redirects to HTTPS" "$(status_of http://localhost:58080/)" 308
-expect "city page serves the web app" \
-  "$(fetch https://localhost:58443/c/cty_000000000000000000000000)" '<div id="root">'
+page="$(fetch https://localhost:58443/c/cty_000000000000000000000000)"
+expect "city page serves the web app" "$page" '<div id="root">'
+# The page names the current build, whose files never change under their names.
+headers_of() { fetch --head "$1" | tr '[:upper:]' '[:lower:]'; }
+asset="$(grep -o '/assets/[^"]*\.js' <<<"$page" | head -n 1)"
+expect "the page is checked for again" \
+  "$(headers_of https://localhost:58443/)" "cache-control: no-cache"
+expect "a built file is kept" \
+  "$(headers_of "https://localhost:58443$asset")" "cache-control: public, max-age=31536000, immutable"
+expect "a file of an old build is missing, not the page" \
+  "$(status_of https://localhost:58443/assets/index-gone.js)" 404
+[[ "$(headers_of https://localhost:58443/assets/index-gone.js)" != *immutable* ]] ||
+  { echo "FAIL a missing file would be kept" >&2; exit 1; }
 expect "API reaches the server" \
   "$(fetch https://localhost:58443/v1/auth/github/config)" smoke-client-id
 
