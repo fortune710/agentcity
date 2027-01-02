@@ -231,6 +231,9 @@ func describeService(ctx context.Context) (string, error) {
 		return "", err
 	}
 	status, err := manager.Status(ctx)
+	if errors.Is(err, service.ErrUnsupported) { // no user session to ask
+		return "not supported on this system", nil
+	}
 	if err != nil {
 		return "", err
 	}

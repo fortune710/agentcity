@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -208,4 +209,15 @@ func TestUntrack(t *testing.T) {
 	assert.Contains(t, out, "will not be added")
 	_, err = execute(t, "untrack", "cty_unknown")
 	require.Error(t, err)
+}
+
+func TestDaemonStatusWithoutAUserSession(t *testing.T) {
+	isolateDaemon(t)
+	fake := useFakeService(t)
+	fake.err = fmt.Errorf("no systemd user session: %w", service.ErrUnsupported)
+
+	out, err := execute(t, "daemon", "status")
+	require.NoError(t, err, "the rest of the status still matters")
+	assert.Contains(t, out, "not supported on this system")
+	assert.Contains(t, out, "cities:")
 }
