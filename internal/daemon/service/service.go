@@ -18,7 +18,7 @@ import (
 type Spec struct {
 	Executable string
 	Args       []string
-	LogDir     string // where the service manager writes crash output
+	LogDir     string // where launchd writes crash output; systemd keeps it in the journal
 	SearchPath string // PATH for the service, so that it finds git
 }
 

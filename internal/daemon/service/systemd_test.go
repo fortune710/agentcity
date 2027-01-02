@@ -57,24 +57,36 @@ func TestSystemdAcceptsTheUnitsWeRender(t *testing.T) {
 	}
 }
 
-func TestSystemdUsesTheUserManagersConfigHome(t *testing.T) {
+const unitPath = "systemctl --user show -p UnitPath --value"
+
+// searchPath is systemd's unit search path for a manager whose config home is
+// config. It begins with the directory for `systemctl edit`.
+func searchPath(config string) string {
+	return config + "/systemd/user.control /run/user/1000/systemd/user.control " +
+		"/run/user/1000/systemd/transient " + config + "/systemd/user /etc/systemd/user\n"
+}
+
+func TestSystemdPutsTheUnitWhereTheUserManagerLooks(t *testing.T) {
 	ctx := context.Background()
+	// Neither this shell's variable nor one a desktop session has since
+	// imported moves where a running manager looks.
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "only-this-shell"))
 	for _, quoted := range []bool{false, true} {
-		config := filepath.Join(t.TempDir(), "manager config")
-		value := config
+		config := filepath.ToSlash(filepath.Join(t.TempDir(), "manager config"))
+		path := searchPath(config)
 		if quoted {
-			value = "$'" + strings.ReplaceAll(config, `\`, `\\`) + "'"
+			path = `"` + strings.Replace(path, " /run", `" /run`, 1)
 		}
 		tool := &fakeTool{output: map[string]string{
-			"systemctl --user show-environment": "PATH=/usr/bin\nXDG_CONFIG_HOME=" + value + "\n",
+			unitPath:                            path,
+			"systemctl --user show-environment": "XDG_CONFIG_HOME=/somewhere/imported\n",
 			"systemctl --user is-active":        "inactive\n",
 			"systemctl --user is-enabled":       "enabled\n",
 		}}
 		m, home := manager(t, "linux", tool)
 		require.NoError(t, m.Install(ctx, goldenSpec2(home)))
 
-		unit := filepath.Join(config, "systemd", "user", "agentcity.service")
+		unit := filepath.Join(filepath.FromSlash(config), "systemd", "user", "agentcity.service")
 		assert.FileExists(t, unit)
 		status, err := m.Status(ctx)
 		require.NoError(t, err)
@@ -82,6 +94,36 @@ func TestSystemdUsesTheUserManagersConfigHome(t *testing.T) {
 		require.NoError(t, m.Uninstall(ctx))
 		assert.NoFileExists(t, unit)
 	}
+}
+
+func TestSystemdDoesNotGuessWhereTheUnitIs(t *testing.T) {
+	ctx := context.Background()
+	boom := errors.New("exit status 1")
+	tool := &fakeTool{fail: map[string]error{unitPath: boom}}
+	m, _ := manager(t, "linux", tool)
+
+	_, err := m.Status(ctx)
+	require.ErrorIs(t, err, boom)
+	require.ErrorIs(t, err, ErrUnsupported)
+	for _, act := range []func(context.Context) error{m.Start, m.Stop, m.Uninstall} {
+		require.ErrorIs(t, act(ctx), boom)
+	}
+}
+
+func TestSystemdStopDoesNotReadAFailedQueryAsInactive(t *testing.T) {
+	ctx := context.Background()
+	boom := errors.New("exit status 1")
+	tool := &fakeTool{
+		output: map[string]string{"systemctl --user is-active": "Failed to connect to bus: No such file or directory\n"},
+		fail:   map[string]error{"systemctl --user is-active": boom},
+	}
+	m, _ := manager(t, "linux", tool) // no unit file
+	require.ErrorIs(t, m.Stop(ctx), boom)
+	require.ErrorIs(t, m.Uninstall(ctx), boom)
+
+	tool.output["systemctl --user is-active"] = "inactive\n" // exits non-zero too
+	require.NoError(t, m.Stop(ctx))
+	require.NoError(t, m.Uninstall(ctx))
 }
 
 func TestSystemdStopsADaemonWhoseUnitFileWasDeleted(t *testing.T) {
@@ -126,7 +168,7 @@ func TestSystemdLifecycle(t *testing.T) {
 	require.NoError(t, m.Install(ctx, goldenSpec2(home)))
 	assert.FileExists(t, unit)
 	assert.Equal(t, []string{
-		"systemctl --user show-environment",
+		unitPath,
 		"systemctl --user daemon-reload",
 		"systemctl --user enable agentcity.service",
 		"systemctl --user restart agentcity.service",
@@ -142,11 +184,11 @@ func TestSystemdLifecycle(t *testing.T) {
 	require.NoError(t, m.Uninstall(ctx))
 	assert.NoFileExists(t, unit)
 	assert.Equal(t, []string{
-		"systemctl --user show-environment",
+		unitPath,
 		"systemctl --user start agentcity.service",
-		"systemctl --user show-environment",
+		unitPath,
 		"systemctl --user stop agentcity.service",
-		"systemctl --user show-environment",
+		unitPath,
 		"systemctl --user disable --now agentcity.service",
 		"systemctl --user daemon-reload",
 	}, tool.calls)
@@ -159,7 +201,7 @@ func goldenSpec2(home string) Spec {
 }
 
 func TestSystemdWithoutAUserSessionIsUnsupported(t *testing.T) {
-	tool := &fakeTool{fail: map[string]error{"systemctl --user show-environment": errors.New("no bus")}}
+	tool := &fakeTool{fail: map[string]error{unitPath: errors.New("no bus")}}
 	m, home := manager(t, "linux", tool)
 
 	err := m.Install(context.Background(), goldenSpec2(home))

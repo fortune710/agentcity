@@ -58,33 +58,28 @@ type systemd struct {
 	run  Runner
 }
 
-// unitIn locates the unit file for the environment of the user manager, which
-// can differ from this process's: XDG_CONFIG_HOME set in a shell profile does
-// not reach systemd.
-func (s *systemd) unitIn(environment string) string {
+// unitIn locates the unit file for the search path of the user manager. The
+// path starts with $XDG_CONFIG_HOME/systemd/user.control, as the manager itself
+// has it: neither this shell's value nor one imported later reaches it.
+func (s *systemd) unitIn(searchPath string) string {
 	base := filepath.Join(s.home, ".config")
-	for _, line := range strings.Split(environment, "\n") {
-		value, found := strings.CutPrefix(line, "XDG_CONFIG_HOME=")
-		if !found {
-			continue
-		}
-		// systemctl prints values with special characters as $'...'.
-		if quoted, ok := strings.CutPrefix(value, "$'"); ok {
-			value = strings.NewReplacer(`\\`, `\`, `\'`, `'`).Replace(strings.TrimSuffix(quoted, "'"))
-		}
-		if filepath.IsAbs(value) {
-			base = value
-		}
+	first, _, found := strings.Cut(strings.TrimSpace(searchPath), "/systemd/user.control")
+	// systemctl may quote a path with special characters.
+	first = strings.NewReplacer(`\\`, `\`, `\"`, `"`, `\'`, `'`).Replace(strings.TrimLeft(first, `$'"`))
+	if found && filepath.IsAbs(first) {
+		base = filepath.FromSlash(first)
 	}
 	return filepath.Join(base, "systemd", "user", systemdUnit)
 }
 
-func (s *systemd) unit(ctx context.Context) string {
-	environment, err := s.ctl(ctx, "show-environment")
+// unit asks the manager where the unit file goes. Containers and some WSL
+// setups have no user session to ask.
+func (s *systemd) unit(ctx context.Context) (string, error) {
+	searchPath, err := s.ctl(ctx, "show", "-p", "UnitPath", "--value")
 	if err != nil {
-		environment = ""
+		return "", fmt.Errorf("no systemd user session: %w: %w", ErrUnsupported, err)
 	}
-	return s.unitIn(environment)
+	return s.unitIn(searchPath), nil
 }
 
 func (s *systemd) ctl(ctx context.Context, args ...string) (string, error) {
@@ -96,12 +91,11 @@ func (s *systemd) Install(ctx context.Context, spec Spec) error {
 	if err != nil {
 		return err
 	}
-	// Containers and some WSL setups have no user session to talk to.
-	environment, err := s.ctl(ctx, "show-environment")
+	unit, err := s.unit(ctx)
 	if err != nil {
-		return fmt.Errorf("no systemd user session: %w: %w", ErrUnsupported, err)
+		return err
 	}
-	if err := writeDefinition(s.unitIn(environment), data); err != nil {
+	if err := writeDefinition(unit, data); err != nil {
 		return err
 	}
 	for _, args := range [][]string{{"daemon-reload"}, {"enable", systemdUnit}, {"restart", systemdUnit}} {
@@ -113,14 +107,26 @@ func (s *systemd) Install(ctx context.Context, spec Spec) error {
 }
 
 // active reports whether the daemon runs, even if its unit file is gone.
-func (s *systemd) active(ctx context.Context) bool {
-	out, _ := s.ctl(ctx, "is-active", systemdUnit)
-	state := strings.TrimSpace(out)
-	return state == "active" || state == "activating" || state == "reloading"
+func (s *systemd) active(ctx context.Context) (bool, error) {
+	// It exits non-zero for "no", so the printed word decides.
+	out, err := s.ctl(ctx, "is-active", systemdUnit)
+	switch strings.TrimSpace(out) {
+	case "active", "activating", "reloading":
+		return true, nil
+	case "inactive", "deactivating", "failed", "unknown":
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("query systemd: %w", err)
+	}
+	return false, nil
 }
 
 func (s *systemd) Uninstall(ctx context.Context) error {
-	unit := s.unit(ctx)
+	unit, err := s.unit(ctx)
+	if err != nil {
+		return err
+	}
 	ok, err := installed(unit)
 	if err != nil {
 		return err
@@ -141,7 +147,11 @@ func (s *systemd) Uninstall(ctx context.Context) error {
 }
 
 func (s *systemd) Start(ctx context.Context) error {
-	if err := requireInstalled(s.unit(ctx)); err != nil {
+	unit, err := s.unit(ctx)
+	if err != nil {
+		return err
+	}
+	if err := requireInstalled(unit); err != nil {
 		return err
 	}
 	if _, err := s.ctl(ctx, "start", systemdUnit); err != nil {
@@ -151,9 +161,18 @@ func (s *systemd) Start(ctx context.Context) error {
 }
 
 func (s *systemd) Stop(ctx context.Context) error {
-	ok, err := installed(s.unit(ctx))
-	if err != nil || (!ok && !s.active(ctx)) {
+	unit, err := s.unit(ctx)
+	if err != nil {
 		return err
+	}
+	ok, err := installed(unit)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		if running, err := s.active(ctx); err != nil || !running {
+			return err
+		}
 	}
 	if _, err := s.ctl(ctx, "stop", systemdUnit); err != nil {
 		return fmt.Errorf("stop systemd unit: %w", err)
@@ -162,7 +181,10 @@ func (s *systemd) Stop(ctx context.Context) error {
 }
 
 func (s *systemd) Status(ctx context.Context) (Status, error) {
-	unit := s.unit(ctx)
+	unit, err := s.unit(ctx)
+	if err != nil {
+		return Status{State: NotInstalled}, err
+	}
 	status := Status{State: NotInstalled, Definition: unit}
 	ok, err := installed(unit)
 	if err != nil || !ok {
