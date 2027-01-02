@@ -4,6 +4,7 @@ import (
 	"math"
 	"path"
 	"sort"
+	"sync"
 
 	"go.uber.org/zap"
 
@@ -381,10 +382,15 @@ func memoryKey(folder string, c *city.City) string {
 	return folder + "|" + c.Name + "|" + c.CityID
 }
 
+// memoryMu guards memoryStore, as cities can be laid out at the same time.
+var memoryMu sync.Mutex
+
 func takeMemory(folder string, prev *city.City) map[string]string {
 	if prev == nil {
 		return map[string]string{}
 	}
+	memoryMu.Lock()
+	defer memoryMu.Unlock()
 	if m, ok := memoryStore[memoryKey(folder, prev)]; ok {
 		cp := map[string]string{}
 		for k, v := range m {
@@ -396,5 +402,7 @@ func takeMemory(folder string, prev *city.City) map[string]string {
 }
 
 func storeMemory(folder string, c *city.City, mem map[string]string) {
+	memoryMu.Lock()
+	defer memoryMu.Unlock()
 	memoryStore[memoryKey(folder, c)] = mem
 }

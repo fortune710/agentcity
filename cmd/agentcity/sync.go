@@ -58,6 +58,8 @@ func newSyncCmd(stdout io.Writer) *cobra.Command {
 	return cmd
 }
 
+var errSignedOut = errors.New("not signed in")
+
 // syncClient signs requests with the session kept for the server.
 func syncClient(cmd *cobra.Command, host string) (*citysync.Client, error) {
 	a, err := openAccount(cmd, host)
@@ -66,7 +68,7 @@ func syncClient(cmd *cobra.Command, host string) (*citysync.Client, error) {
 	}
 	session, err := a.store.Load(a.api.Host)
 	if errors.Is(err, auth.ErrNoCredential) {
-		return nil, fmt.Errorf("not signed in to %s: run agentcity login", a.api.Host)
+		return nil, fmt.Errorf("%w to %s: run agentcity login", errSignedOut, a.api.Host)
 	}
 	if err != nil {
 		return nil, err

@@ -51,6 +51,24 @@ func Enclosing(root string) bool {
 	return err != nil || len(tracked) > 0
 }
 
+// Dirs returns the folder that holds root's HEAD and the one that holds the
+// repository's refs. They differ in a linked worktree.
+func Dirs(root string) (gitDir, commonDir string, err error) {
+	out, err := command(root, "rev-parse", "--absolute-git-dir", "--git-common-dir").Output()
+	if err != nil {
+		return "", "", fmt.Errorf("git rev-parse: %w", err)
+	}
+	gitDir, commonDir, ok := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	if !ok {
+		return "", "", errors.New("git rev-parse: no common directory")
+	}
+	gitDir, commonDir = filepath.FromSlash(strings.TrimSpace(gitDir)), filepath.FromSlash(strings.TrimSpace(commonDir))
+	if !filepath.IsAbs(commonDir) {
+		commonDir = filepath.Join(root, commonDir)
+	}
+	return filepath.Clean(gitDir), filepath.Clean(commonDir), nil
+}
+
 // GitAvailable reports whether the git binary is on PATH.
 func GitAvailable() bool {
 	_, err := exec.LookPath("git")

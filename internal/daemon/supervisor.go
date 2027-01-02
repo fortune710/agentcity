@@ -73,6 +73,12 @@ func lockDaemon(path string) (func(), error) {
 	}
 }
 
+// CitySync keeps one city's copy on a server up to date. Changed never blocks.
+type CitySync interface {
+	Changed()
+	Run(ctx context.Context)
+}
+
 // SupervisorOptions configures Run. Zero durations use the defaults.
 type SupervisorOptions struct {
 	Registry    *Registry
@@ -82,6 +88,9 @@ type SupervisorOptions struct {
 	Discovery   DiscoveryOptions
 	Rescan      time.Duration // between searches for new cities
 	Poll        time.Duration // between checks of the registry file
+	// Sync, when set, returns what keeps a city in step with a server. reload
+	// asks for city.json to be shown again, and never blocks.
+	Sync func(c City, reload func()) CitySync
 }
 
 type supervisor struct {

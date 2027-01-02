@@ -55,14 +55,20 @@ func startDaemon(t *testing.T, reg *Registry, home string) *daemonRun {
 
 func startDaemonRescanning(t *testing.T, reg *Registry, home string, rescan time.Duration) *daemonRun {
 	t.Helper()
+	return startDaemonWith(t, reg, SupervisorOptions{Rescan: rescan, Discovery: DiscoveryOptions{Home: home}})
+}
+
+func startDaemonWith(t *testing.T, reg *Registry, opts SupervisorOptions) *daemonRun {
+	t.Helper()
+	opts.Registry, opts.Poll = reg, 50*time.Millisecond
+	if opts.Discovery.Home == "" {
+		opts.Discovery.Home = t.TempDir()
+	}
 	core, logs := observer.New(zap.DebugLevel)
 	ctx, cancel := context.WithCancel(logging.IntoContext(context.Background(), zap.New(core)))
 	d := &daemonRun{reg: reg, logs: logs, cancel: cancel, done: make(chan error, 1)}
 	go func() {
-		d.done <- Run(ctx, SupervisorOptions{
-			Registry: reg, Port: 0, Poll: 50 * time.Millisecond, Rescan: rescan,
-			Discovery: DiscoveryOptions{Home: home},
-		})
+		d.done <- Run(ctx, opts)
 	}()
 	t.Cleanup(func() { d.stop(t) })
 	require.Eventually(t, func() bool {

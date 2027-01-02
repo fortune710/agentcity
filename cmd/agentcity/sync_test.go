@@ -6,7 +6,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,18 +21,29 @@ import (
 
 // syncServer answers as a server holding nothing would.
 type syncServer struct {
-	url    string
-	calls  []string
-	status int
+	url     string
+	command string // that requests must come from
+	status  int
+
+	mu    sync.Mutex
+	calls []string
+}
+
+func (s *syncServer) seen() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.calls)
 }
 
 func newSyncServer(t *testing.T, home string) *syncServer {
 	t.Helper()
-	s := &syncServer{}
+	s := &syncServer{command: "sync"}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
 		s.calls = append(s.calls, r.Method+" "+r.URL.Path)
+		s.mu.Unlock()
 		assert.Equal(t, "Bearer session-1", r.Header.Get("Authorization"))
-		assert.Equal(t, "sync", r.Header.Get("X-AgentCity-Command"))
+		assert.Equal(t, s.command, r.Header.Get("X-AgentCity-Command"))
 		if s.status != 0 {
 			w.WriteHeader(s.status)
 			return

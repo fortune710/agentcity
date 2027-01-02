@@ -104,6 +104,8 @@ type schedule struct {
 // Run syncs once, then whenever the folder changes, until ctx ends. While the
 // server cannot be reached it tries again, less and less often.
 func (a *Auto) Run(ctx context.Context) {
+	// Watched before the first sync, so that no commit falls between them.
+	defer watchRefs(ctx, a.root, a.Committed)()
 	s := schedule{trigger: "start"}
 	timer := a.clock.After(0)
 	for {

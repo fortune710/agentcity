@@ -41,6 +41,8 @@ type worker struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	retry  chan struct{}
+	sync   CitySync      // nil when nothing syncs
+	reload chan struct{} // the sync rewrote city.json
 
 	shown    localserver.City // what the server was last given; empty until built
 	reported string           // the last failure logged, so retries stay quiet
@@ -57,12 +59,31 @@ func (w *worker) halt() {
 
 func (s *supervisor) follow(parent context.Context, c City) *worker {
 	ctx, cancel := context.WithCancel(parent)
-	w := &worker{city: c, cancel: cancel, done: make(chan struct{}), retry: make(chan struct{}, 1)}
+	w := &worker{
+		city: c, cancel: cancel, done: make(chan struct{}),
+		retry: make(chan struct{}, 1), reload: make(chan struct{}, 1),
+	}
+	if s.opts.Sync != nil {
+		w.sync = s.opts.Sync(c, func() {
+			select {
+			case w.reload <- struct{}{}:
+			default:
+			}
+		})
+	}
 	s.log.Info("daemon.city_registered",
 		zap.String("event", "daemon.city_registered"),
 		zap.String("city_id", c.CityID), zap.String("path", c.Path), zap.String("source", string(c.Source)))
 	go func() {
 		defer close(w.done)
+		if w.sync != nil {
+			synced := make(chan struct{})
+			go func() {
+				defer close(synced)
+				w.sync.Run(ctx)
+			}()
+			defer func() { <-synced }()
+		}
 		s.run(ctx, w)
 	}()
 	return w
@@ -112,11 +133,16 @@ func (s *supervisor) serve(ctx context.Context, w *worker, files *watcher.Watche
 			if w.shown.ID == "" {
 				s.publish(ctx, w, files, nil)
 			}
+		case <-w.reload:
+			s.publish(ctx, w, files, nil)
 		case ev, ok := <-files.Events():
 			if !ok {
 				return false
 			}
 			s.publish(ctx, w, files, settle(ctx, files.Events(), ev))
+			if w.sync != nil {
+				w.sync.Changed()
+			}
 		}
 	}
 }
