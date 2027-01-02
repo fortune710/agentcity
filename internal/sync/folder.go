@@ -22,6 +22,14 @@ type Folder struct {
 	Doc  Document
 	City *city.City // as stored in city.json
 	Keys []string   // Keys[i] names City.Buildings[i] in Doc, or is "" when it is not shared
+	from source
+}
+
+// source is what reading the folder's files found.
+type source struct {
+	isRepo       bool
+	repo, commit *string
+	counts       map[string]Metrics
 }
 
 // ReadFolder describes the city in root. In a git repository, or a folder of
@@ -32,29 +40,39 @@ func ReadFolder(root string) (*Folder, error) {
 	if err != nil {
 		return nil, err
 	}
-	shared := *stored
-	if shared.Overrides, err = city.LoadAndMergeOverrides(root, stored.Overrides); err != nil {
-		return nil, err
-	}
+	return readFolder(root, stored)
+}
+
+// readFolder describes stored, the city of root.
+func readFolder(root string, stored *city.City) (*Folder, error) {
+	var err error
 	wanted := map[string]bool{}
 	for _, b := range stored.Buildings {
 		if b.Path != nil {
 			wanted[*b.Path] = true
 		}
 	}
-	isRepo := gitutil.IsRepo(root) || gitutil.Enclosing(root)
-	var counts map[string]Metrics
-	var repo, commit *string
-	if isRepo {
+	from := source{isRepo: gitutil.IsRepo(root) || gitutil.Enclosing(root)}
+	if from.isRepo {
 		var head string
-		if head, counts, err = committed(root, wanted); err != nil {
+		if head, from.counts, err = committed(root, wanted); err != nil {
 			return nil, err
 		}
-		commit, repo = &head, NormalizeRemote(gitutil.RemoteURL(root))
-	} else if counts, err = scanned(root, wanted); err != nil {
+		from.commit, from.repo = &head, NormalizeRemote(gitutil.RemoteURL(root))
+	} else if from.counts, err = scanned(root, wanted); err != nil {
 		return nil, err
 	}
+	return from.describe(root, stored)
+}
 
+// describe is what a sync shares of stored, given what the files of root hold.
+func (from source) describe(root string, stored *city.City) (*Folder, error) {
+	var err error
+	shared := *stored
+	if shared.Overrides, err = city.LoadAndMergeOverrides(root, stored.Overrides); err != nil {
+		return nil, err
+	}
+	counts := from.counts
 	used := map[string]bool{}
 	for _, b := range stored.Buildings {
 		if b.Path != nil && counts[*b.Path].Language != "" {
@@ -65,12 +83,12 @@ func ReadFolder(root string) (*Folder, error) {
 	shared.Buildings = nil
 	for i, b := range stored.Buildings {
 		// An empty lot in a folder with nothing committed could name what is private.
-		include := b.Path != nil && counts[*b.Path].Language != "" || b.Path == nil && (!isRepo || used[b.DistrictID])
+		include := b.Path != nil && counts[*b.Path].Language != "" || b.Path == nil && (!from.isRepo || used[b.DistrictID])
 		if !include {
 			continue
 		}
 		used[b.DistrictID] = true
-		if isRepo {
+		if from.isRepo {
 			b.PreviousPath = "" // it may name a file that was never committed
 		}
 		at, shared.Buildings = append(at, i), append(shared.Buildings, b)
@@ -78,8 +96,10 @@ func ReadFolder(root string) (*Folder, error) {
 	shared.Districts = slices.DeleteFunc(slices.Clone(stored.Districts), func(d city.District) bool {
 		return !used[d.ID]
 	})
-	folder := &Folder{Doc: NewDocument(&shared, counts), City: stored, Keys: make([]string, len(stored.Buildings))}
-	folder.Doc.Repo, folder.Doc.CommitSHA = repo, commit
+	folder := &Folder{
+		Doc: NewDocument(&shared, counts), City: stored, Keys: make([]string, len(stored.Buildings)), from: from,
+	}
+	folder.Doc.Repo, folder.Doc.CommitSHA = from.repo, from.commit
 	for n, key := range lotKeys(shared.Buildings) {
 		folder.Keys[at[n]] = key
 	}

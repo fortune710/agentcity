@@ -279,6 +279,14 @@ func Pack(prev *city.City, files []FileSpec, opts PackOptions) (*city.City, erro
 		}
 	}
 
+	// A district is sized by how many files it has, and lots are kept.
+	for i := range out.Districts {
+		for _, b := range resultBuildings {
+			if b.DistrictID == out.Districts[i].ID {
+				out.Districts[i].Cover(b.Pos, b.Footprint)
+			}
+		}
+	}
 	out.Buildings = resultBuildings
 	storeMemory(opts.MemoryKey, out, mem)
 	logging.L().Info("layout.built",
