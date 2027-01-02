@@ -55,7 +55,7 @@ func newSyncAPI(t *testing.T, around ...func(*Store) SyncStore) *syncAPI {
 		sync = wrap(store)
 	}
 	srv := httptest.NewServer(NewHandler(Deps{
-		Log: zap.New(core), Users: store, Cities: store, Sync: sync, Sharing: store,
+		Log: zap.New(core), Users: store, Cities: store, Sync: sync, Sharing: store, Members: store,
 		Limiter: openLimiter{}, SessionSecret: secret,
 	}))
 	t.Cleanup(srv.Close)
@@ -87,7 +87,9 @@ func (a *syncAPI) send(t *testing.T, method, path, token string, body any) (int,
 	raw, err := io.ReadAll(res.Body)
 	require.NoError(t, err)
 	var out map[string]any
-	require.NoError(t, json.Unmarshal(raw, &out), string(raw))
+	if res.StatusCode != http.StatusNoContent {
+		require.NoError(t, json.Unmarshal(raw, &out), string(raw))
+	}
 	return res.StatusCode, out
 }
 

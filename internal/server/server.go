@@ -74,7 +74,7 @@ func Run(ctx context.Context, cfg Config, log *zap.Logger) error {
 		APIURL: cfg.GitHubAPIURL, WebURL: cfg.GitHubURL,
 	}
 	return serveUntil(ctx, log, listener, NewHandler(Deps{
-		Log: log, Mongo: store, Redis: redisPinger{cache}, Users: store, Cities: store, Sync: store, Sharing: store,
+		Log: log, Mongo: store, Redis: redisPinger{cache}, Users: store, Cities: store, Sync: store, Sharing: store, Members: store,
 		Limiter:       redisLimiter{client: cache, limit: requestsPerWindow, window: requestWindow},
 		SessionSecret: []byte(cfg.SessionSecret), TrustedProxies: cfg.TrustedProxies,
 		Accounts: store, GitHubClientID: cfg.GitHubClientID,
