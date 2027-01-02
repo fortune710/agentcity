@@ -97,17 +97,11 @@ func prepareConsent(cmd *cobra.Command) (consentState, error) {
 		return consentState{}, err
 	}
 
-	tty := stdinIsTTY()
-	if consentTTY != nil {
-		tty = *consentTTY
-	}
+	tty := terminal()
 	if cmd != nil && cmd.Annotations[noPrompt] != "" {
 		tty = false
 	}
-	ci := config.DetectCI()
-	if consentCI != nil {
-		ci = *consentCI
-	}
+	ci := inCI()
 
 	state := consentState{cfg: cfg, source: "first_run", tty: tty, ci: ci}
 	command := ""
@@ -196,6 +190,21 @@ func promptConsent(cmd *cobra.Command) (bool, error) {
 	default:
 		return false, nil
 	}
+}
+
+// terminal reports whether a person can answer on standard input.
+func terminal() bool {
+	if consentTTY != nil {
+		return *consentTTY
+	}
+	return stdinIsTTY()
+}
+
+func inCI() bool {
+	if consentCI != nil {
+		return *consentCI
+	}
+	return config.DetectCI()
 }
 
 func stdinIsTTY() bool {

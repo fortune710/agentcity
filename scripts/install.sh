@@ -125,6 +125,28 @@ prompt_telemetry() {
 	fi
 }
 
+# start_daemon registers the background service that tracks every city.
+start_daemon() {
+	case "${AGENTCITY_DAEMON:-}" in
+	off | false | 0 | no)
+		say "background daemon: off (AGENTCITY_DAEMON)"
+		return
+		;;
+	esac
+	if is_ci; then
+		return
+	fi
+	# Under sudo the service would belong to root, not to the person installing.
+	if [ -n "${SUDO_USER:-}" ] && [ "$(id -u)" = "0" ]; then
+		say "run 'agentcity daemon enable' as ${SUDO_USER} to track your cities in the background"
+		return
+	fi
+	if ! "${INSTALL_DIR}/agentcity" daemon enable; then
+		say "the background daemon was not started; run 'agentcity daemon enable' to try again"
+	fi
+}
+
 install_binary
 prompt_telemetry
 say "installed agentcity to ${INSTALL_DIR}/agentcity"
+start_daemon

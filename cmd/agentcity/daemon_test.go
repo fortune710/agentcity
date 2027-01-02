@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -22,17 +23,28 @@ import (
 	"github.com/fortune710/agentcity/internal/logging"
 )
 
-// TestMain makes sure no test can register a real background service.
+// TestMain makes sure no test can register a real background service, or see
+// the registry and daemon of the person running the tests.
 func TestMain(m *testing.M) {
 	newServiceManager = func() (service.Manager, error) { return nil, service.ErrUnsupported }
-	os.Exit(m.Run())
+	dir, err := os.MkdirTemp("", "agentcity-home")
+	if err == nil {
+		err = os.Setenv("AGENTCITY_HOME", dir)
+	}
+	if err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 type fakeService struct {
-	calls  []string
-	spec   service.Spec
-	status service.Status
-	err    error
+	calls      []string
+	spec       service.Spec
+	status     service.Status
+	err        error
+	installErr error
 }
 
 func (f *fakeService) call(name string) error {
@@ -42,7 +54,7 @@ func (f *fakeService) call(name string) error {
 
 func (f *fakeService) Install(_ context.Context, spec service.Spec) error {
 	f.spec = spec
-	return f.call("install")
+	return errors.Join(f.call("install"), f.installErr)
 }
 func (f *fakeService) Uninstall(context.Context) error { return f.call("uninstall") }
 func (f *fakeService) Start(context.Context) error     { return f.call("start") }
@@ -210,6 +222,8 @@ func TestUntrack(t *testing.T) {
 	_, err = execute(t, "untrack", "cty_unknown")
 	require.Error(t, err)
 }
+
+func mkdir(path string) error { return os.MkdirAll(path, 0o750) }
 
 func TestDaemonStatusWithoutAUserSession(t *testing.T) {
 	isolateDaemon(t)

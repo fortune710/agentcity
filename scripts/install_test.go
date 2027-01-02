@@ -73,6 +73,54 @@ func TestInstallScriptInteractiveNo(t *testing.T) {
 	assert.Equal(t, true, cfg["prompted"])
 }
 
+// install runs the script with a stand-in binary that records how it is called.
+func install(t *testing.T, binary string, env ...string) (output, calls string) {
+	t.Helper()
+	home := t.TempDir()
+	bin := filepath.Join(t.TempDir(), "agentcity")
+	require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\necho \"$*\" >>\"$HOME/calls\"\n"+binary), 0o755))
+	cmd := exec.Command("sh", installScript(t))
+	cmd.Env = append(os.Environ(), append([]string{
+		"HOME=" + home, "CI=", "GITHUB_ACTIONS=", "SUDO_USER=", "AGENTCITY_DAEMON=",
+		"AGENTCITY_BIN=" + bin, "AGENTCITY_INSTALL_DIR=" + filepath.Join(home, "bin"),
+	}, env...)...)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+	recorded, err := os.ReadFile(filepath.Join(home, "calls"))
+	if !os.IsNotExist(err) {
+		require.NoError(t, err)
+	}
+	return string(out), string(recorded)
+}
+
+func TestInstallScriptStartsTheDaemon(t *testing.T) {
+	_, calls := install(t, "")
+	assert.Equal(t, "daemon enable\n", calls)
+}
+
+func TestInstallScriptLeavesTheDaemonOff(t *testing.T) {
+	for _, env := range []string{"CI=true", "GITHUB_ACTIONS=true", "AGENTCITY_DAEMON=off", "AGENTCITY_DAEMON=0"} {
+		_, calls := install(t, "", env)
+		assert.Empty(t, calls, env)
+	}
+}
+
+func TestInstallScriptDoesNotInstallTheServiceForRoot(t *testing.T) {
+	// Under sudo the service would belong to root, not to the person installing.
+	stubs := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(stubs, "id"), []byte("#!/bin/sh\necho 0\n"), 0o755))
+	out, calls := install(t, "", "SUDO_USER=ada", "PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"))
+	assert.Empty(t, calls)
+	assert.Contains(t, out, "agentcity daemon enable")
+}
+
+func TestInstallScriptSucceedsWhenTheDaemonCannotStart(t *testing.T) {
+	out, calls := install(t, "exit 1\n")
+	assert.Equal(t, "daemon enable\n", calls)
+	assert.Contains(t, out, "agentcity daemon enable")
+	assert.Contains(t, out, "installed agentcity")
+}
+
 func installScript(t *testing.T) string {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
