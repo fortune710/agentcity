@@ -1,0 +1,50 @@
+[
+  {
+    "op": "replace",
+    "path": "/buildings/b_1/metrics/loc",
+    "value": 11
+  },
+  {
+    "op": "replace",
+    "path": "/buildings/b_2/pos/x",
+    "value": 7
+  },
+  {
+    "op": "remove",
+    "path": "/buildings/b_3"
+  },
+  {
+    "op": "add",
+    "path": "/buildings/b_4",
+    "value": {
+      "districtId": "dst_core",
+      "footprint": {
+        "d": 1,
+        "w": 1
+      },
+      "id": "b_4",
+      "lotStatus": "occupied",
+      "metrics": {
+        "bytes": 200,
+        "language": "go",
+        "loc": 10,
+        "tier": "house"
+      },
+      "path": "core/d.go",
+      "pos": {
+        "x": 9,
+        "z": 1
+      }
+    }
+  },
+  {
+    "op": "replace",
+    "path": "/commitSha",
+    "value": "0123456789012345678901234567890123456789"
+  },
+  {
+    "op": "replace",
+    "path": "/overrides/landmarks/a~1b~0c/label",
+    "value": "new"
+  }
+]
