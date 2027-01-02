@@ -34,8 +34,12 @@ func indexModels() map[string][]mongo.IndexModel {
 		citiesCollection:    {index(asc("ownerId"))},
 		buildingsCollection: {unique(asc("cityId"), asc("buildingId"))},
 		// One entry for each building and commit, and one of each version, even
-		// when two writers arrive together.
-		metricsCollection:  {unique(asc("cityId"), asc("commitSha"), asc("buildingId"))},
+		// when two writers arrive together. A building's history is read in the
+		// order it was recorded.
+		metricsCollection: {
+			unique(asc("cityId"), asc("commitSha"), asc("buildingId")),
+			index(asc("cityId"), asc("buildingId"), asc("recordedAt")),
+		},
 		versionsCollection: {unique(asc("cityId"), bson.E{Key: "version", Value: -1})},
 	}
 }
