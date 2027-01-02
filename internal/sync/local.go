@@ -49,7 +49,7 @@ type record struct {
 // to server, as the city its city.json names.
 func Synced(stateDir, root, server string) bool {
 	key, err := folderKey(root)
-	if err != nil {
+	if err != nil || stateDir == "" {
 		return false
 	}
 	raw, err := pathutil.ReadRegular(filepath.Join(stateDir, "sync", key+".json"), maxRecordBytes)

@@ -285,6 +285,7 @@ func newDaemonRunCmd() *cobra.Command {
 			return daemon.Run(ctx, daemon.SupervisorOptions{
 				Registry: daemon.Open(dir), Host: loopbackOnly(ctx, cfg.Host), Port: port, Preferences: prefs,
 				Discovery: daemon.DiscoveryOptions{Roots: cfg.ScanRoots, SkipPersonal: cfg.SkipPersonalRoots},
+				Sync:      newAutoSyncer(cmd).forDaemon,
 			})
 		},
 	}

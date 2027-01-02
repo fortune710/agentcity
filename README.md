@@ -27,6 +27,18 @@ agentcity untrack [path]     # stop tracking a city
 agentcity up --standalone    # run a separate server for one folder
 ```
 
+### Sync
+
+Nothing leaves your machine until you sign in. Synced cities are private, and source code is never uploaded.
+
+```bash
+agentcity login --host https://your-server
+agentcity sync               # this city; --all for every tracked one, --dry-run to preview
+agentcity up --auto-sync     # keep syncing while serving
+```
+
+While you are signed in, the daemon also syncs the cities you set up with `init` or `up`, and any you have synced before. Commits and pushes are sent at once, other changes after a short pause, and changes made offline are sent when the server is reachable again.
+
 ## Development
 
 ```bash

@@ -32,6 +32,8 @@ type account struct {
 	requestID string
 }
 
+var errNoServer = errors.New("no server named: pass --host https://your-server")
+
 // openAccount picks the server: --host, then AGENTCITY_SERVER, then the one
 // last signed in to.
 func openAccount(cmd *cobra.Command, host string) (*account, error) {
@@ -49,7 +51,7 @@ func openAccount(cmd *cobra.Command, host string) (*account, error) {
 		}
 	}
 	if host == "" {
-		return nil, errors.New("no server named: pass --host https://your-server")
+		return nil, errNoServer
 	}
 	if host, err = auth.NormalizeHost(host); err != nil {
 		return nil, err
@@ -136,9 +138,11 @@ func (a *account) login(ctx context.Context, stdout io.Writer) error {
 	if err := a.rememberServer(); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "Signed in to %s as %s. The session is kept in the %s.\n",
-		a.api.Host, session.Username, where)
-	return err
+	if _, err = fmt.Fprintf(stdout, "Signed in to %s as %s. The session is kept in the %s.\n",
+		a.api.Host, session.Username, where); err != nil {
+		return err
+	}
+	return announceDaemonSync(stdout)
 }
 
 func newLogoutCmd(stdout io.Writer) *cobra.Command {
