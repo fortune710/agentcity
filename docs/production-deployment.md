@@ -14,8 +14,8 @@ public :443 ──HAProxy (TCP, SNI passthrough)▶ 127.0.0.1:58443 ─▶ caddy
   (`compose.production.yaml`).
 - Caddy terminates TLS and obtains its own certificate, so HAProxy never holds
   it. It serves the web app and forwards `/v1/*` and `/healthz` to the server.
-- HAProxy sends a PROXY header (`send-proxy-v2`) so that rate limits apply per
-  visitor, not to everyone at once.
+- HAProxy sends a PROXY header (`send-proxy-v2`, HTTPS backend only) so that
+  rate limits apply per visitor, not to everyone at once.
 - Redis is private to this stack and keeps nothing on disk. MongoDB is managed
   (for example Atlas) and named by `MONGODB_URI`; back it up there.
 - Loopback ports follow the other projects on the host (trace `18080`/`18443`,
@@ -30,8 +30,8 @@ public :443 ──HAProxy (TCP, SNI passthrough)▶ 127.0.0.1:58443 ─▶ caddy
 2. **MongoDB.** Create the database and a user limited to it, and allow the
    VPS's address. Copy the connection string.
 3. **HAProxy.** Add this app's routes to the host's HAProxy config using
-   `deploy/haproxy/agentcity.cfg.example`, including `send-proxy-v2` on both
-   backends. Validate with `haproxy -c -f /etc/haproxy/haproxy.cfg` and reload.
+   `deploy/haproxy/agentcity.cfg.example`, including `send-proxy-v2` on the
+   HTTPS backend (and not on the HTTP one). Validate with `haproxy -c -f /etc/haproxy/haproxy.cfg` and reload.
 4. **DNS.** Point the hostname's A/AAAA record at the VPS.
 5. **Checkout.** On the VPS: `git clone <repo> /root/agentcity`, stay on `main`
    and keep it clean. `git fetch origin main` must work without a prompt.
