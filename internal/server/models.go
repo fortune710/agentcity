@@ -65,8 +65,12 @@ type City struct {
 	MetricsHash   string         `bson:"metricsHash"`
 	Version       int64          `bson:"version"`
 	BuildingCount int            `bson:"buildingCount"`
-	CreatedAt     time.Time      `bson:"createdAt"`
-	UpdatedAt     time.Time      `bson:"updatedAt"`
+	// Rev names the set of buildings that is current, and Lots is its size.
+	// Every change writes a whole new set and then points the city at it.
+	Rev       string    `bson:"rev"`
+	Lots      int       `bson:"lots"`
+	CreatedAt time.Time `bson:"createdAt"`
+	UpdatedAt time.Time `bson:"updatedAt"`
 }
 
 // District is a district under its document key.
@@ -86,6 +90,8 @@ type BuildingMetrics struct {
 // BuildingDoc is one building of a city with its current metrics.
 type BuildingDoc struct {
 	CityID     string          `bson:"cityId"`
+	Rev        string          `bson:"rev"` // the set it belongs to
+	Gen        int64           `bson:"gen"` // the city version that set was written for
 	BuildingID string          `bson:"buildingId"`
 	Building   city.Building   `bson:"building"`
 	Metrics    BuildingMetrics `bson:"metrics"`

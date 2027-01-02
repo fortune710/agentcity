@@ -90,7 +90,7 @@ func (s *Store) CommitCity(ctx context.Context, c *City, token string) error {
 				"name": c.Name, "repo": c.Repo, "commitSha": c.CommitSHA, "grid": c.Grid,
 				"districts": c.Districts, "overrides": c.Overrides, "layoutHash": c.LayoutHash,
 				"metricsHash": c.MetricsHash, "buildingCount": c.BuildingCount, "updatedAt": c.UpdatedAt,
-				"version": c.Version + 1,
+				"rev": c.Rev, "lots": c.Lots, "version": c.Version + 1,
 			},
 			"$unset": bson.M{"lockToken": "", "lockedUntil": ""},
 		})

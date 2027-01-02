@@ -87,7 +87,7 @@ func TestTwentyThousandBuildings(t *testing.T) {
 	for i := range docs {
 		id, path := fmt.Sprintf("b_%05d", i), fmt.Sprintf("src/pkg/file_%05d.go", i)
 		docs[i] = BuildingDoc{
-			CityID: "cty_big", BuildingID: id,
+			CityID: "cty_big", Rev: "r1", Gen: 1, BuildingID: id,
 			Building: city.Building{ID: id, Path: &path, DistrictID: "dst_src", LotStatus: "occupied"},
 			Metrics:  BuildingMetrics{LOC: i, Bytes: int64(i) * 30, Language: "go", Tier: "house"},
 		}
@@ -98,7 +98,7 @@ func TestTwentyThousandBuildings(t *testing.T) {
 	var after string
 	seen := 0
 	for {
-		page, err := store.Buildings(ctx, "cty_big", after, 5000)
+		page, err := store.Buildings(ctx, "cty_big", "r1", after, 5000)
 		require.NoError(t, err)
 		if len(page) == 0 {
 			break
@@ -108,13 +108,24 @@ func TestTwentyThousandBuildings(t *testing.T) {
 	}
 	assert.Equal(t, total, seen)
 
-	require.NoError(t, store.DeleteBuildings(ctx, "cty_big", []string{"b_00000", "b_00001"}))
-	page, err := store.Buildings(ctx, "cty_big", "", 1)
+	// A second set lies beside the first, which is still there to be read.
+	next := docs[2]
+	next.Rev, next.Gen = "r2", 2
+	require.NoError(t, store.PutBuildings(ctx, []BuildingDoc{next}))
+	page, err := store.Buildings(ctx, "cty_big", "r2", "", 5)
 	require.NoError(t, err)
 	require.Len(t, page, 1)
-	assert.Equal(t, "b_00002", page[0].BuildingID)
 	assert.Equal(t, "src/pkg/file_00002.go", *page[0].Building.Path)
 	assert.Equal(t, 2, page[0].Metrics.LOC)
+
+	require.NoError(t, store.PruneBuildings(ctx, "cty_big", 2))
+	page, err = store.Buildings(ctx, "cty_big", "r1", "", 1)
+	require.NoError(t, err)
+	assert.Empty(t, page)
+	require.NoError(t, store.DiscardBuildings(ctx, "cty_big", "r2"))
+	page, err = store.Buildings(ctx, "cty_big", "r2", "", 1)
+	require.NoError(t, err)
+	assert.Empty(t, page)
 }
 
 func TestMetricsAndVersionsKeepHistory(t *testing.T) {
@@ -210,9 +221,4 @@ func TestAVersionCannotBeRecordedTwice(t *testing.T) {
 	latest, err := store.LatestVersion(ctx, "cty_v")
 	require.NoError(t, err)
 	assert.Equal(t, "first", latest.LayoutHash)
-}
-
-func TestDeletingNoBuildingsDoesNothing(t *testing.T) {
-	store := testStore(t)
-	require.NoError(t, store.DeleteBuildings(context.Background(), "cty_none", nil))
 }

@@ -38,7 +38,7 @@ type syncAPI struct {
 	users map[string]*User
 }
 
-func newSyncAPI(t *testing.T) *syncAPI {
+func newSyncAPI(t *testing.T, around ...func(*Store) SyncStore) *syncAPI {
 	t.Helper()
 	store := testStore(t)
 	core, logs := observer.New(zap.DebugLevel)
@@ -50,8 +50,12 @@ func newSyncAPI(t *testing.T) *syncAPI {
 		require.NoError(t, store.AddDeviceToken(context.Background(), u.ID, HashToken(secret, token)))
 		api.users[token] = u
 	}
+	var sync SyncStore = store
+	for _, wrap := range around {
+		sync = wrap(store)
+	}
 	srv := httptest.NewServer(NewHandler(Deps{
-		Log: zap.New(core), Users: store, Cities: store, Sync: store, Limiter: openLimiter{}, SessionSecret: secret,
+		Log: zap.New(core), Users: store, Cities: store, Sync: sync, Limiter: openLimiter{}, SessionSecret: secret,
 	}))
 	t.Cleanup(srv.Close)
 	api.url = srv.URL
