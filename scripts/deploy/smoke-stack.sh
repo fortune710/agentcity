@@ -54,5 +54,15 @@ expect "city page serves the web app" \
   "$(fetch https://localhost:58443/c/cty_000000000000000000000000)" '<div id="root">'
 expect "API reaches the server" \
   "$(fetch https://localhost:58443/v1/auth/github/config)" smoke-client-id
-expect "private city is not public" \
-  "$(status_of https://localhost:58443/v1/cities/cty_000000000000000000000000)" 404
+
+# A real city: refused while private, and served once the same one is public.
+city=cty_000000000000000000000001
+mongo_do() {
+  "${compose[@]}" exec -T mongo mongosh --quiet agentcity --eval "$1" >/dev/null </dev/null
+}
+mongo_do "db.cities.insertOne({ _id: '$city', ownerId: 'usr_smoke', name: 'smoke',
+  visibility: 'private', members: [], version: NumberLong(1) })"
+expect "a private city is refused" "$(status_of "https://localhost:58443/v1/cities/$city")" 401
+mongo_do "db.cities.updateOne({ _id: '$city' }, { \$set: { visibility: 'public' } })"
+expect "the same city, made public, is served" \
+  "$(status_of "https://localhost:58443/v1/cities/$city")" 200
