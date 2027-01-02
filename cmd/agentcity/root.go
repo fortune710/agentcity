@@ -98,6 +98,8 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 	root.AddCommand(newTelemetryCmd(stdout))
 	root.AddCommand(newDaemonCmd(stdout))
 	root.AddCommand(newUntrackCmd(stdout))
+	root.AddCommand(newLoginCmd(stdout))
+	root.AddCommand(newLogoutCmd(stdout))
 
 	return root
 }

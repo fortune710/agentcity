@@ -34,9 +34,9 @@ type DeviceFlow struct {
 	ClientID string // the OAuth app's public id; no secret is involved
 	BaseURL  string // empty means github.com
 	HTTP     *http.Client
+	Pause    func(context.Context, time.Duration) error // between polls; nil waits
 
-	now   func() time.Time
-	sleep func(context.Context, time.Duration) error
+	now func() time.Time
 }
 
 // DeviceCode is one sign-in in progress. DeviceCode is a secret; UserCode is
@@ -68,9 +68,12 @@ func (f *DeviceFlow) Start(ctx context.Context) (DeviceCode, error) {
 
 // Wait polls until the user has entered the code, and returns GitHub's token.
 func (f *DeviceFlow) Wait(ctx context.Context, code DeviceCode) (string, error) {
-	now, pause := f.now, f.sleep
+	now, pause := f.now, f.Pause
 	if now == nil {
-		now, pause = time.Now, sleep
+		now = time.Now
+	}
+	if pause == nil {
+		pause = sleep
 	}
 	interval := max(time.Duration(code.Interval)*time.Second, defaultInterval)
 	deadline := now().Add(time.Duration(code.ExpiresIn) * time.Second)

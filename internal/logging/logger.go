@@ -254,7 +254,7 @@ func platformFields(opts Options) []zap.Field {
 	fields = append(fields,
 		zap.String(versionKey, version),
 		zap.String(prefix+"os", runtime.GOOS),
-		zap.String(prefix+"os_version", osVersion()),
+		zap.String(prefix+"os_version", OSVersion()),
 		zap.String(prefix+"arch", runtime.GOARCH),
 		zap.String("go_version", runtime.Version()),
 	)
@@ -298,7 +298,8 @@ func parseLevel(level string) zapcore.Level {
 	}
 }
 
-func osVersion() string {
+// OSVersion names the running system's release, as the logs do.
+func OSVersion() string {
 	if data, err := os.ReadFile("/proc/sys/kernel/osrelease"); err == nil {
 		if v := strings.TrimSpace(string(data)); v != "" {
 			return v

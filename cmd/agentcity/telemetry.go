@@ -45,7 +45,7 @@ func setTelemetry(stdout io.Writer, enabled bool) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := config.Load(path)
+	cfg, err := config.LoadFile(path)
 	if err != nil {
 		return err
 	}
