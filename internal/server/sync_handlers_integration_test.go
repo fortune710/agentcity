@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -286,4 +287,19 @@ func TestALockLeftBehindExpires(t *testing.T) {
 	city, err := api.store.City(ctx, id)
 	require.NoError(t, err)
 	require.ErrorIs(t, api.store.CommitCity(ctx, city, token), ErrConflict, "the first writer lost its turn")
+}
+
+func TestACityLargerThanASmallRequestSyncs(t *testing.T) {
+	api := newSyncAPI(t)
+	files := make([]string, 600)
+	for i := range files {
+		files[i] = fmt.Sprintf("core/file%03d.go", i)
+	}
+	first := aDocument(files...)
+	raw, err := json.Marshal(first)
+	require.NoError(t, err)
+	require.Greater(t, len(raw), smallBody.decoded)
+	id := api.create(t, first)
+	status, answer := api.send(t, http.MethodPatch, "/v1/cities/"+id, "owner", patch(t, 1, first, aDocument("core/a.go")))
+	require.Equal(t, http.StatusOK, status, answer)
 }

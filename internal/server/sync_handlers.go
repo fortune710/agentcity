@@ -21,6 +21,10 @@ import (
 // allBuildings is how many buildings are read at a time when all are wanted.
 const allBuildings = 5000
 
+// documentBody is what the routes that take a whole city, or a change to one,
+// accept. Only a signed-in writer gets this far.
+var documentBody = bodyLimit{sent: 4 << 20, decoded: 16 << 20}
+
 // SyncStore keeps synced cities.
 type SyncStore interface {
 	CreateCity(ctx context.Context, c *City) error
@@ -49,7 +53,7 @@ func createCity(d Deps) http.HandlerFunc {
 		}
 		infoOf(r.Context()).userID = user.ID
 		var raw json.RawMessage
-		if !readJSON(w, r, &raw) {
+		if !readBody(w, r, &raw, documentBody) {
 			return
 		}
 		doc, err := parseDocument(raw)
@@ -99,7 +103,7 @@ func patchCity(d Deps) cityHandler {
 			BaseVersion int64         `json:"baseVersion"`
 			Ops         []citysync.Op `json:"ops"`
 		}
-		if !readJSON(w, r, &body) {
+		if !readBody(w, r, &body, documentBody) {
 			return
 		}
 		if len(body.Ops) == 0 {
