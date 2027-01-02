@@ -50,6 +50,9 @@ type Watcher struct {
 	closed  bool
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
+
+	emitMu       sync.RWMutex // held while sending on events and closing it
+	eventsClosed bool
 }
 
 // New constructs a watcher for root. Call Start to begin watching.
@@ -117,11 +120,7 @@ func (w *Watcher) HintMove(from, to string) {
 	if w.onStale != nil {
 		w.onStale(ev.Path, w.clock.Now())
 	}
-	select {
-	case w.events <- ev:
-	default:
-		w.events <- ev
-	}
+	w.deliver(ev)
 }
 
 // Start registers watches and begins the event loop.
@@ -167,6 +166,9 @@ func (w *Watcher) Close() error {
 	w.wg.Wait()
 	w.debounce.Flush()
 	w.moves.Flush()
+	w.emitMu.Lock()
+	defer w.emitMu.Unlock()
+	w.eventsClosed = true
 	close(w.events)
 	return err
 }
@@ -371,9 +373,15 @@ func (w *Watcher) dispatch(ev Event) {
 			zap.String("old_path", ev.From()),
 		)
 	}
-	select {
-	case w.events <- ev:
-	default:
+	w.deliver(ev)
+}
+
+// deliver sends ev unless the channel has been closed: a timer or a move hint
+// can still be delivering while Close runs.
+func (w *Watcher) deliver(ev Event) {
+	w.emitMu.RLock()
+	defer w.emitMu.RUnlock()
+	if !w.eventsClosed {
 		w.events <- ev
 	}
 }

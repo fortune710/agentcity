@@ -91,8 +91,10 @@ func TestWriteNeverShowsAPartialFile(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for range 20 {
-			assert.NoError(t, Write(root, c))
+		other := *c
+		other.Name = strings.Repeat("y", 1<<20)
+		for i := range 20 {
+			assert.NoError(t, Write(root, []*city.City{&other, c}[i%2]))
 		}
 	}()
 	for {
