@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 
+	"github.com/fortune710/agentcity/internal/config"
 	"github.com/fortune710/agentcity/internal/logging"
 )
 
@@ -41,7 +42,7 @@ func NewRootCmd(stdout, stderr io.Writer) *cobra.Command {
 					CLIVersion:    version,
 					UserID:        state.cfg.Telemetry.InstallID,
 					ShipToPostHog: state.enabled,
-					PostHogHost:   state.cfg.Telemetry.Host,
+					PostHogHost:   config.PostHogHost(state.cfg),
 					ShipWhile:     stillConsented(runningFlag(), state.tty, state.ci),
 				})
 				if initErr != nil {
